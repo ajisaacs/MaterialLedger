@@ -11,6 +11,8 @@ public class MaterialLedgerDbContext(DbContextOptions<MaterialLedgerDbContext> o
     public DbSet<AppUser> AppUsers => Set<AppUser>();
     public DbSet<MaterialSpec> MaterialSpecs => Set<MaterialSpec>();
     public DbSet<MaterialSpecExternalMapping> MaterialSpecExternalMappings => Set<MaterialSpecExternalMapping>();
+    public DbSet<OpenNestAcceptanceRule> OpenNestAcceptanceRules => Set<OpenNestAcceptanceRule>();
+    public DbSet<OpenNestAcceptanceEntry> OpenNestAcceptanceEntries => Set<OpenNestAcceptanceEntry>();
     public DbSet<InventoryLocation> InventoryLocations => Set<InventoryLocation>();
     public DbSet<SheetLot> SheetLots => Set<SheetLot>();
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
@@ -99,6 +101,33 @@ public class MaterialLedgerDbContext(DbContextOptions<MaterialLedgerDbContext> o
             e.HasIndex(x => new { x.ExternalSystem, x.ExternalKey }).IsUnique();
             e.HasOne(x => x.MaterialSpec).WithMany().HasForeignKey(x => x.MaterialSpecId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ApprovedByUser).WithMany().HasForeignKey(x => x.ApprovedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OpenNestAcceptanceRule>(e =>
+        {
+            e.HasKey(x => x.OpenNestAcceptanceRuleId);
+            e.Property(x => x.ExternalKey).HasMaxLength(256).IsRequired();
+            e.HasIndex(x => x.ExternalKey).IsUnique();
+            e.HasMany(x => x.Entries).WithOne(x => x.Rule).HasForeignKey(x => x.OpenNestAcceptanceRuleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.UpdatedByUser).WithMany().HasForeignKey(x => x.UpdatedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OpenNestAcceptanceEntry>(e =>
+        {
+            e.HasKey(x => x.OpenNestAcceptanceEntryId);
+            e.HasIndex(x => new { x.OpenNestAcceptanceRuleId, x.Rank }).IsUnique();
+            e.Property(x => x.MaterialFamily).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Grade).HasMaxLength(80);
+            e.Property(x => x.Finish).HasMaxLength(80);
+            e.Property(x => x.MinThicknessIn).HasColumnType("decimal(9,4)");
+            e.Property(x => x.MaxThicknessIn).HasColumnType("decimal(9,4)");
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_OpenNestAcceptanceEntry_Rank", "[Rank] >= 1");
+                t.HasCheckConstraint("CK_OpenNestAcceptanceEntry_ThicknessRange",
+                    "([MinThicknessIn] IS NULL OR [MinThicknessIn] > 0) AND ([MaxThicknessIn] IS NULL OR [MaxThicknessIn] > 0) " +
+                    "AND ([MinThicknessIn] IS NULL OR [MaxThicknessIn] IS NULL OR [MinThicknessIn] <= [MaxThicknessIn])");
+            });
         });
 
         modelBuilder.Entity<InventoryLocation>(e =>

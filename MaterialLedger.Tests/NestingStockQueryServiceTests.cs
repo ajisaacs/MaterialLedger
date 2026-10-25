@@ -90,7 +90,7 @@ public class NestingStockQueryServiceTests : IClassFixture<SqlServerTestDatabase
     }
 
     [Fact]
-    public async Task GetByMaterialSpecIdAsync_ReturnsOnlyThatMaterialsFreeStock()
+    public async Task GetByMaterialSpecIdsAsync_ReturnsThoseMaterialsFreeStockInTheGivenOrder()
     {
         await using var db = _fixture.CreateContext();
         var s = await SeedAsync(db);
@@ -112,13 +112,17 @@ public class NestingStockQueryServiceTests : IClassFixture<SqlServerTestDatabase
         await db.SaveChangesAsync();
         var service = new NestingStockQueryService(db, 90);
 
-        var result = await service.GetByMaterialSpecIdAsync(mapped.MaterialSpecId);
+        var result = await service.GetByMaterialSpecIdsAsync([sibling.MaterialSpecId, inactive.MaterialSpecId, mapped.MaterialSpecId]);
 
-        Assert.Equal(mapped.MaterialSpecId, Assert.Single(result.Specs).MaterialSpecId);
-        var row = Assert.Single(result.Items);
-        Assert.Equal((bundle.PublicItemCode, 2, 60m, 120m), (row.ItemCode, row.AvailableQuantity, row.WidthIn, row.LengthIn));
+        Assert.Equal(new[] { sibling.MaterialSpecId, mapped.MaterialSpecId }, result.Specs.Select(x => x.MaterialSpecId));
+        Assert.Equal((s.Family, "A36", "PO"), (result.Specs[0].MaterialFamily, result.Specs[0].Grade, result.Specs[0].Finish));
+        Assert.Equal(
+            new[] { bundle.PublicItemCode, siblingSheet.PublicItemCode }.Order(StringComparer.Ordinal),
+            result.Items.Select(i => i.ItemCode).Order(StringComparer.Ordinal));
+        var row = result.Items.Single(i => i.ItemCode == bundle.PublicItemCode);
+        Assert.Equal((2, 60m, 120m), (row.AvailableQuantity, row.WidthIn, row.LengthIn));
 
-        var none = await service.GetByMaterialSpecIdAsync(inactive.MaterialSpecId);
+        var none = await service.GetByMaterialSpecIdsAsync([inactive.MaterialSpecId]);
         Assert.Empty(none.Specs);
         Assert.Empty(none.Items);
     }

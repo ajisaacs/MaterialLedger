@@ -16,6 +16,8 @@ public sealed record MapOpenNestMaterialRequest(string Material, string Grade, d
 /// Builds the <see cref="MaterialSpecExternalMapping.ExternalKey"/> for an OpenNest material:
 /// <c>{material}|{grade}|{thickness}</c>, each text part trimmed, whitespace-collapsed and lower-cased
 /// (the same normalization as OpenNest's <c>SharedListNames.Key</c>). A blank grade is an empty segment.
+/// An approved mapping on this key is an exact override ahead of the material's acceptance rule
+/// (<see cref="OpenNestAcceptanceRuleService"/>).
 /// </summary>
 public static partial class OpenNestMaterialKey
 {
@@ -26,7 +28,19 @@ public static partial class OpenNestMaterialKey
         if (thicknessIn <= 0)
             throw new InvalidOperationException("An OpenNest material thickness greater than zero is required.");
 
-        return $"{Normalize(material)}|{Normalize(grade)}|{thicknessIn.ToString("0.####", CultureInfo.InvariantCulture)}";
+        return $"{ForRule(material, grade)}|{thicknessIn.ToString("0.####", CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>
+    /// The <see cref="OpenNestAcceptanceRule.ExternalKey"/>: <c>{material}|{grade}</c>, normalized
+    /// as in <see cref="For"/> but without the thickness.
+    /// </summary>
+    public static string ForRule(string material, string? grade)
+    {
+        if (string.IsNullOrWhiteSpace(material))
+            throw new InvalidOperationException("An OpenNest material name is required.");
+
+        return $"{Normalize(material)}|{Normalize(grade)}";
     }
 
     private static string Normalize(string? value) =>
@@ -38,17 +52,6 @@ public static partial class OpenNestMaterialKey
 
 public sealed class OpenNestMaterialMappingService(MaterialLedgerDbContext db, OperationLogGuard operationLog)
 {
-    /// <summary>The catalog material an approved OpenNest mapping points at; null when there is none.</summary>
-    public async Task<long?> FindApprovedSpecIdAsync(string material, string? grade, decimal thicknessIn,
-        CancellationToken cancellationToken = default)
-    {
-        var externalKey = OpenNestMaterialKey.For(material, grade, thicknessIn);
-        return await db.MaterialSpecExternalMappings
-            .Where(x => x.ExternalSystem == "OpenNest" && x.ExternalKey == externalKey && x.Status == ExternalMappingStatus.Approved)
-            .Select(x => (long?)x.MaterialSpecId)
-            .SingleOrDefaultAsync(cancellationToken);
-    }
-
     public async Task MapAsync(Guid correlationId, MapOpenNestMaterialRequest request, int approvedBy)
     {
         var externalKey = OpenNestMaterialKey.For(request.Material, request.Grade, request.ThicknessIn);

@@ -624,6 +624,81 @@ namespace MaterialLedger.Data.Migrations
                     b.ToTable("MaterialTransactions", "material");
                 });
 
+            modelBuilder.Entity("MaterialLedger.Data.Models.OpenNestAcceptanceEntry", b =>
+                {
+                    b.Property<long>("OpenNestAcceptanceEntryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("OpenNestAcceptanceEntryId"));
+
+                    b.Property<string>("Finish")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Grade")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("MaterialFamily")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<decimal?>("MaxThicknessIn")
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<decimal?>("MinThicknessIn")
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<long>("OpenNestAcceptanceRuleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("int");
+
+                    b.HasKey("OpenNestAcceptanceEntryId");
+
+                    b.HasIndex("OpenNestAcceptanceRuleId", "Rank")
+                        .IsUnique();
+
+                    b.ToTable("OpenNestAcceptanceEntries", "material", t =>
+                        {
+                            t.HasCheckConstraint("CK_OpenNestAcceptanceEntry_Rank", "[Rank] >= 1");
+
+                            t.HasCheckConstraint("CK_OpenNestAcceptanceEntry_ThicknessRange", "([MinThicknessIn] IS NULL OR [MinThicknessIn] > 0) AND ([MaxThicknessIn] IS NULL OR [MaxThicknessIn] > 0) AND ([MinThicknessIn] IS NULL OR [MaxThicknessIn] IS NULL OR [MinThicknessIn] <= [MaxThicknessIn])");
+                        });
+                });
+
+            modelBuilder.Entity("MaterialLedger.Data.Models.OpenNestAcceptanceRule", b =>
+                {
+                    b.Property<long>("OpenNestAcceptanceRuleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("OpenNestAcceptanceRuleId"));
+
+                    b.Property<string>("ExternalKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UpdatedBy")
+                        .HasColumnType("int");
+
+                    b.HasKey("OpenNestAcceptanceRuleId");
+
+                    b.HasIndex("ExternalKey")
+                        .IsUnique();
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("OpenNestAcceptanceRules", "material");
+                });
+
             modelBuilder.Entity("MaterialLedger.Data.Models.OperationLog", b =>
                 {
                     b.Property<Guid>("CorrelationId")
@@ -1204,6 +1279,28 @@ namespace MaterialLedger.Data.Migrations
                     b.Navigation("SheetLot");
                 });
 
+            modelBuilder.Entity("MaterialLedger.Data.Models.OpenNestAcceptanceEntry", b =>
+                {
+                    b.HasOne("MaterialLedger.Data.Models.OpenNestAcceptanceRule", "Rule")
+                        .WithMany("Entries")
+                        .HasForeignKey("OpenNestAcceptanceRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Rule");
+                });
+
+            modelBuilder.Entity("MaterialLedger.Data.Models.OpenNestAcceptanceRule", b =>
+                {
+                    b.HasOne("MaterialLedger.Data.Models.AppUser", "UpdatedByUser")
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("UpdatedByUser");
+                });
+
             modelBuilder.Entity("MaterialLedger.Data.Models.OperationLog", b =>
                 {
                     b.HasOne("MaterialLedger.Data.Models.AppUser", "ExecutedByUser")
@@ -1360,6 +1457,11 @@ namespace MaterialLedger.Data.Migrations
             modelBuilder.Entity("MaterialLedger.Data.Models.MaterialReservation", b =>
                 {
                     b.Navigation("ExpectedRemnants");
+                });
+
+            modelBuilder.Entity("MaterialLedger.Data.Models.OpenNestAcceptanceRule", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("MaterialLedger.Data.Models.PurchaseOrder", b =>

@@ -11,7 +11,14 @@ namespace MaterialLedger.Data.Inventory;
 public sealed record NestingStockQuery(string MaterialFamily, string? Grade, string? Finish, decimal ThicknessIn);
 
 /// <summary>A catalog material that matched the query, whether or not any of it is in stock.</summary>
-public sealed record NestingStockSpec(long MaterialSpecId, string DisplayName, decimal ThicknessIn, string? GaugeLabel);
+public sealed record NestingStockSpec(
+    long MaterialSpecId,
+    string DisplayName,
+    decimal ThicknessIn,
+    string? GaugeLabel,
+    string MaterialFamily,
+    string? Grade,
+    string? Finish);
 
 /// <summary>One inventory item a nest can use, with how many of it are free to cut.</summary>
 public sealed record NestingStockItem(
@@ -47,37 +54,58 @@ public sealed class NestingStockQueryService(MaterialLedgerDbContext db, int fre
 
     public async Task<NestingStockResult> GetAsync(NestingStockQuery query, CancellationToken cancellationToken = default)
     {
-        var family = query.MaterialFamily.Trim();
-        var grade = string.IsNullOrWhiteSpace(query.Grade) ? null : query.Grade.Trim();
-        var finish = string.IsNullOrWhiteSpace(query.Finish) ? null : query.Finish.Trim();
-        var minThickness = query.ThicknessIn - ThicknessToleranceIn;
-        var maxThickness = query.ThicknessIn + ThicknessToleranceIn;
-
-        // The database collation is case-insensitive, so == matches "steel" to "Steel".
-        var specs = await db.MaterialSpecs
-            .Where(s => s.IsActive
-                && s.MaterialFamily == family
-                && (grade == null ? s.Grade == null || s.Grade == "" : s.Grade == grade)
-                && (finish == null ? s.Finish == null || s.Finish == "" : s.Finish == finish)
-                && s.ThicknessIn >= minThickness && s.ThicknessIn <= maxThickness)
+        var specs = await Matching(db.MaterialSpecs, query.MaterialFamily, query.Grade, query.Finish, query.ThicknessIn)
             .OrderBy(s => s.ThicknessIn)
-            .Select(s => new NestingStockSpec(s.MaterialSpecId, s.DisplayName, s.ThicknessIn, s.GaugeLabel))
+            .Select(SpecProjection)
             .ToListAsync(cancellationToken);
         return new NestingStockResult(specs, await ItemsAsync(specs, cancellationToken));
     }
 
     /// <summary>
-    /// The stock of one catalog material, for callers that already resolved it (OpenNest's
-    /// approved mapping). An inactive or missing spec returns no specs and no items.
+    /// Active catalog materials with exactly this family, grade and finish (a blank grade or finish
+    /// meaning the catalog has none) and a thickness within <see cref="ThicknessToleranceIn"/>.
     /// </summary>
-    public async Task<NestingStockResult> GetByMaterialSpecIdAsync(long materialSpecId, CancellationToken cancellationToken = default)
+    public static IQueryable<MaterialSpec> Matching(IQueryable<MaterialSpec> specs,
+        string materialFamily, string? grade, string? finish, decimal thicknessIn)
     {
-        var specs = await db.MaterialSpecs
-            .Where(s => s.IsActive && s.MaterialSpecId == materialSpecId)
-            .Select(s => new NestingStockSpec(s.MaterialSpecId, s.DisplayName, s.ThicknessIn, s.GaugeLabel))
+        var family = materialFamily.Trim();
+        var exactGrade = string.IsNullOrWhiteSpace(grade) ? null : grade.Trim();
+        var exactFinish = string.IsNullOrWhiteSpace(finish) ? null : finish.Trim();
+        var minThickness = thicknessIn - ThicknessToleranceIn;
+        var maxThickness = thicknessIn + ThicknessToleranceIn;
+
+        // The database collation is case-insensitive, so == matches "steel" to "Steel".
+        return specs.Where(s => s.IsActive
+            && s.MaterialFamily == family
+            && (exactGrade == null ? s.Grade == null || s.Grade == "" : s.Grade == exactGrade)
+            && (exactFinish == null ? s.Finish == null || s.Finish == "" : s.Finish == exactFinish)
+            && s.ThicknessIn >= minThickness && s.ThicknessIn <= maxThickness);
+    }
+
+    /// <summary>
+    /// The stock of catalog materials a caller already resolved (OpenNest's acceptance rules).
+    /// Inactive or missing specs are left out; specs come back in <paramref name="materialSpecIds"/> order.
+    /// </summary>
+    public async Task<NestingStockResult> GetByMaterialSpecIdsAsync(IReadOnlyList<long> materialSpecIds, CancellationToken cancellationToken = default)
+    {
+        var found = await db.MaterialSpecs
+            .Where(s => s.IsActive && materialSpecIds.Contains(s.MaterialSpecId))
+            .Select(SpecProjection)
             .ToListAsync(cancellationToken);
+        var specs = found.OrderBy(s => IndexOf(materialSpecIds, s.MaterialSpecId)).ToList();
         return new NestingStockResult(specs, await ItemsAsync(specs, cancellationToken));
     }
+
+    private static int IndexOf(IReadOnlyList<long> ids, long id)
+    {
+        for (var i = 0; i < ids.Count; i++)
+            if (ids[i] == id)
+                return i;
+        return int.MaxValue;
+    }
+
+    private static readonly System.Linq.Expressions.Expression<Func<MaterialSpec, NestingStockSpec>> SpecProjection = s =>
+        new NestingStockSpec(s.MaterialSpecId, s.DisplayName, s.ThicknessIn, s.GaugeLabel, s.MaterialFamily, s.Grade, s.Finish);
 
     private async Task<IReadOnlyList<NestingStockItem>> ItemsAsync(IReadOnlyList<NestingStockSpec> specs, CancellationToken cancellationToken)
     {

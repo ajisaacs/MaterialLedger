@@ -112,24 +112,6 @@ public sealed class OpenNestMaterialMappingServiceTests : IClassFixture<SqlServe
         Assert.False(await db.MaterialSpecExternalMappings.AnyAsync(x => x.ExternalSystem == "OpenNest" && x.ExternalKey.StartsWith("reject steel")));
     }
 
-    [Fact]
-    public async Task FindApprovedSpecIdAsync_normalizes_the_key_and_ignores_proposed_mappings()
-    {
-        await using var db = _fixture.CreateContext();
-        var (user, first, replacement) = await SeedAsync(db, "on-find");
-        var service = new OpenNestMaterialMappingService(db, new OperationLogGuard(db));
-        await service.MapAsync(Guid.NewGuid(), new MapOpenNestMaterialRequest("Find  Steel", "A36", .25m, first.MaterialSpecId), user.AppUserId);
-        db.MaterialSpecExternalMappings.Add(new MaterialSpecExternalMapping
-        {
-            ExternalSystem = "OpenNest", ExternalKey = "find steel|a36|0.5", MaterialSpecId = replacement.MaterialSpecId, Status = ExternalMappingStatus.Proposed
-        });
-        await db.SaveChangesAsync();
-
-        Assert.Equal(first.MaterialSpecId, await service.FindApprovedSpecIdAsync("  FIND STEEL ", " a36", .2500m));
-        Assert.Null(await service.FindApprovedSpecIdAsync("Find Steel", "A36", .5m));
-        Assert.Null(await service.FindApprovedSpecIdAsync("Find Steel", "", .25m));
-    }
-
     private static async Task<(AppUser User, MaterialSpec First, MaterialSpec Replacement)> SeedAsync(Data.MaterialLedgerDbContext db, string prefix)
     {
         var user = new AppUser { Username = $"{prefix}-{Guid.NewGuid():N}", DisplayName = "OpenNest Mapper", PasswordHash = "hash", Role = AppUserRole.Manager };

@@ -73,7 +73,7 @@ public class StockEndpointTests : IClassFixture<StockEndpointTests.ApiFactory>
     }
 
     [Fact]
-    public async Task Mapped_material_matches_whatever_the_case_and_spacing_and_leaves_out_held_units()
+    public async Task Exact_mapping_alone_matches_whatever_the_case_and_spacing_and_leaves_out_held_units()
     {
         var seed = await SeedStockAsync();
         using var client = CreateKeyClient();
@@ -87,6 +87,7 @@ public class StockEndpointTests : IClassFixture<StockEndpointTests.ApiFactory>
         Assert.True(body.GetProperty("mapped").GetBoolean());
         var spec = Assert.Single(body.GetProperty("specs").EnumerateArray());
         Assert.Equal(seed.SpecId, spec.GetProperty("materialSpecId").GetInt64());
+        Assert.Equal(0, spec.GetProperty("rank").GetInt32());
 
         var items = body.GetProperty("items").EnumerateArray().ToList();
         var bundle = Assert.Single(items, i => i.GetProperty("itemCode").GetString() == seed.BundleCode);
@@ -120,6 +121,167 @@ public class StockEndpointTests : IClassFixture<StockEndpointTests.ApiFactory>
             $"/api/stock/opennest?material={Uri.EscapeDataString(material)}&grade=A36&thicknessIn=0.25");
 
         Assert.False(body.GetProperty("mapped").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Rule_lists_specs_and_items_by_rank_with_the_exact_mapping_first()
+    {
+        var c = await SeedCatalogAsync();
+        using var client = CreateKeyClient();
+
+        var body = await client.GetFromJsonAsync<JsonElement>(c.Url("HR", "0.0598"));
+
+        Assert.True(body.GetProperty("mapped").GetBoolean());
+        var specs = body.GetProperty("specs").EnumerateArray().ToList();
+        Assert.Equal(new[] { c.Override, c.A1011Hr, c.A1011Po, c.A1011Lq }, specs.Select(x => x.GetProperty("materialSpecId").GetInt64()));
+        Assert.Equal(new[] { 0, 1, 2, 3 }, specs.Select(x => x.GetProperty("rank").GetInt32()));
+        Assert.Equal((c.Family, "A1011", "PO"), (specs[2].GetProperty("materialFamily").GetString(),
+            specs[2].GetProperty("grade").GetString(), specs[2].GetProperty("finish").GetString()));
+        Assert.Equal("16 ga", specs[1].GetProperty("gaugeLabel").GetString());
+
+        // Rank first, then location code, then item code; a fully held sheet is left out.
+        var items = body.GetProperty("items").EnumerateArray()
+            .Select(i => (Code: i.GetProperty("itemCode").GetString(), Rank: i.GetProperty("rank").GetInt32(),
+                SpecId: i.GetProperty("materialSpecId").GetInt64(), Quantity: i.GetProperty("quantity").GetInt32()))
+            .ToList();
+        Assert.Equal(new[] { c.OverrideSheet, c.HrSheetA, c.HrSheetB, c.PoSheet }, items.Select(i => i.Code));
+        Assert.Equal(new[] { 0, 1, 1, 2 }, items.Select(i => i.Rank));
+        Assert.Equal(c.A1011Hr, items[1].SpecId);
+        Assert.Equal(1, items.Single(i => i.Code == c.HrSheetB).Quantity); // 2 on hand, 1 held
+        Assert.DoesNotContain(items, i => i.Code == c.HeldLqSheet);
+    }
+
+    [Fact]
+    public async Task Rule_for_a_better_finish_never_falls_back_to_a_plainer_one()
+    {
+        var c = await SeedCatalogAsync();
+        using var client = CreateKeyClient();
+
+        var body = await client.GetFromJsonAsync<JsonElement>(c.Url("HR P&O", "0.0598"));
+
+        Assert.Equal(new[] { c.A1011Po, c.A1011Lq }, body.GetProperty("specs").EnumerateArray().Select(x => x.GetProperty("materialSpecId").GetInt64()));
+        Assert.Equal(new[] { c.PoSheet }, body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("itemCode").GetString()));
+    }
+
+    [Fact]
+    public async Task Gauge_thickness_picks_the_sheet_grade_and_plate_thickness_the_plate_grade()
+    {
+        var c = await SeedCatalogAsync();
+        using var client = CreateKeyClient();
+
+        var gauge = await client.GetFromJsonAsync<JsonElement>(c.Url("HR", "0.0598"));
+        Assert.All(gauge.GetProperty("specs").EnumerateArray().Skip(1), x => Assert.Equal("A1011", x.GetProperty("grade").GetString()));
+
+        var plate = await client.GetFromJsonAsync<JsonElement>(c.Url("HR", "0.25"));
+        var plateSpecs = plate.GetProperty("specs").EnumerateArray().ToList();
+        Assert.Equal(new[] { c.A36Hr }, plateSpecs.Select(x => x.GetProperty("materialSpecId").GetInt64()));
+        Assert.Equal(4, plateSpecs[0].GetProperty("rank").GetInt32());
+        Assert.Equal("A36", plateSpecs[0].GetProperty("grade").GetString());
+        Assert.Equal(new[] { c.PlateSheet }, plate.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("itemCode").GetString()));
+    }
+
+    [Fact]
+    public async Task Entry_thickness_range_leaves_out_specs_outside_it()
+    {
+        var c = await SeedCatalogAsync();
+        using var client = CreateKeyClient();
+
+        // A36 HR 0.1345 exists, but the rule accepts A36 only from 0.1875 in.
+        var body = await client.GetFromJsonAsync<JsonElement>(c.Url("HR", "0.1345"));
+
+        Assert.True(body.GetProperty("mapped").GetBoolean());
+        Assert.Equal(new[] { c.A1011Hr10 }, body.GetProperty("specs").EnumerateArray().Select(x => x.GetProperty("materialSpecId").GetInt64()));
+        Assert.Equal(0, body.GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Rule_with_nothing_at_the_thickness_is_still_mapped()
+    {
+        var c = await SeedCatalogAsync();
+        using var client = CreateKeyClient();
+
+        var body = await client.GetFromJsonAsync<JsonElement>(c.Url("  hr ", "0.5"));
+
+        Assert.True(body.GetProperty("mapped").GetBoolean());
+        Assert.Equal(0, body.GetProperty("specs").GetArrayLength());
+        Assert.Equal(0, body.GetProperty("items").GetArrayLength());
+    }
+
+    private sealed record Catalog(
+        string Material, string Family,
+        long Override, long A1011Hr, long A1011Po, long A1011Lq, long A1011Hr10, long A36Hr,
+        string OverrideSheet, string HrSheetA, string HrSheetB, string PoSheet, string HeldLqSheet, string PlateSheet)
+    {
+        public string Url(string grade, string thickness) =>
+            $"/api/stock/opennest?material={Uri.EscapeDataString(Material.ToUpperInvariant())}&grade={Uri.EscapeDataString(grade)}&thicknessIn={thickness}";
+    }
+
+    /// <summary>
+    /// A1011 exists at gauge thicknesses, A36 at plate ones plus one 0.1345 to test the range.
+    /// Steel/HR accepts A1011 HR, PO, LQ, then A36 HR from 0.1875 in, with an exact mapping at 0.0598;
+    /// Steel/HR P&amp;O accepts only A1011 PO and LQ.
+    /// </summary>
+    private async Task<Catalog> SeedCatalogAsync()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var material = $"Steel {suffix}";
+        var family = $"Steel-{suffix}";
+        Catalog? catalog = null;
+        await SeedAsync(db =>
+        {
+            var (user, slotB, _) = Basics(db, $"B-{suffix}");
+            var (_, slotA, _) = Basics(db, $"A-{suffix}");
+            MaterialSpec Spec(string grade, string? finish, decimal thickness, string? gauge = null)
+            {
+                var spec = new MaterialSpec { MaterialFamily = family, Grade = grade, Finish = finish, ThicknessIn = thickness, GaugeLabel = gauge, DisplayName = $"{grade} {finish} {thickness}", IsActive = true };
+                db.MaterialSpecs.Add(spec);
+                return spec;
+            }
+            var over = Spec("Special", "HR", .0598m);
+            var hr = Spec("A1011", "HR", .0598m, "16 ga");
+            var po = Spec("A1011", "PO", .0598m, "16 ga");
+            var lq = Spec("A1011", "LQ", .0598m, "16 ga");
+            var hr10 = Spec("A1011", "HR", .1345m, "10 ga");
+            var a36 = Spec("A36", "HR", .25m);
+            Spec("A36", "HR", .1345m);
+            db.SaveChanges();
+
+            db.MaterialSpecExternalMappings.Add(new MaterialSpecExternalMapping
+            {
+                ExternalSystem = "OpenNest", ExternalKey = MaterialLedger.Data.Materials.OpenNestMaterialKey.For(material, "HR", .0598m),
+                MaterialSpecId = over.MaterialSpecId, Status = ExternalMappingStatus.Approved,
+            });
+            OpenNestAcceptanceEntry Entry(int rank, string grade, string finish, decimal? min = null) =>
+                new() { Rank = rank, MaterialFamily = family, Grade = grade, Finish = finish, MinThicknessIn = min };
+            db.OpenNestAcceptanceRules.AddRange(
+                new OpenNestAcceptanceRule
+                {
+                    ExternalKey = MaterialLedger.Data.Materials.OpenNestMaterialKey.ForRule(material, "HR"), UpdatedAtUtc = DateTime.UtcNow, UpdatedBy = user.AppUserId,
+                    Entries = [Entry(1, "A1011", "HR"), Entry(2, "A1011", "PO"), Entry(3, "A1011", "LQ"), Entry(4, "A36", "HR", .1875m)],
+                },
+                new OpenNestAcceptanceRule
+                {
+                    ExternalKey = MaterialLedger.Data.Materials.OpenNestMaterialKey.ForRule(material, "HR P&O"), UpdatedAtUtc = DateTime.UtcNow, UpdatedBy = user.AppUserId,
+                    Entries = [Entry(1, "A1011", "PO"), Entry(2, "A1011", "LQ")],
+                });
+
+            var overrideSheet = Item(over, slotB, user, InventoryItemKind.FullSheet, 1m, 48m, 96m);
+            var hrA = Item(hr, slotA, user, InventoryItemKind.FullSheet, 1m, 60m, 120m);
+            var hrB = Item(hr, slotB, user, InventoryItemKind.FullSheetBundle, 2m, 48m, 96m);
+            var poSheet = Item(po, slotA, user, InventoryItemKind.FullSheet, 1m, 48m, 96m);
+            var heldLq = Item(lq, slotA, user, InventoryItemKind.FullSheet, 1m, 48m, 96m);
+            var plate = Item(a36, slotA, user, InventoryItemKind.FullSheet, 1m, 48m, 96m);
+            db.InventoryItems.AddRange(overrideSheet, hrA, hrB, poSheet, heldLq, plate);
+            db.SaveChanges();
+            db.MaterialReservations.AddRange(
+                Hold(hrB, user, null, ReservationStatus.Approved, DateTime.UtcNow),
+                Hold(heldLq, user, null, ReservationStatus.Proposed, DateTime.UtcNow));
+
+            catalog = new Catalog(material, family,
+                over.MaterialSpecId, hr.MaterialSpecId, po.MaterialSpecId, lq.MaterialSpecId, hr10.MaterialSpecId, a36.MaterialSpecId,
+                overrideSheet.PublicItemCode, hrA.PublicItemCode, hrB.PublicItemCode, poSheet.PublicItemCode, heldLq.PublicItemCode, plate.PublicItemCode);
+        });
+        return catalog!;
     }
 
     [Fact]
@@ -216,10 +378,10 @@ public class StockEndpointTests : IClassFixture<StockEndpointTests.ApiFactory>
         return seed!;
     }
 
-    private static (AppUser User, InventoryLocation Slot, MaterialSpec Spec) Basics(MaterialLedgerDbContext db)
+    private static (AppUser User, InventoryLocation Slot, MaterialSpec Spec) Basics(MaterialLedgerDbContext db, string locationCode = "SLOT-STOCK")
     {
         var user = new AppUser { Username = $"t_{Guid.NewGuid():N}", DisplayName = "T", Role = AppUserRole.Programmer, IsActive = true, PasswordHash = "x" };
-        var slot = new InventoryLocation { LocationCode = "SLOT-STOCK", DisplayName = "Shelf", LocationType = InventoryLocationType.Shelf, StorageMode = InventoryStorageMode.RolloutShelf, IsActive = true };
+        var slot = new InventoryLocation { LocationCode = locationCode, DisplayName = "Shelf", LocationType = InventoryLocationType.Shelf, StorageMode = InventoryStorageMode.RolloutShelf, IsActive = true };
         var spec = new MaterialSpec { MaterialFamily = $"Fam-{Guid.NewGuid():N}"[..20], Grade = "A36", ThicknessIn = .25m, DisplayName = "A36 1/4", IsActive = true };
         db.AddRange(user, slot, spec);
         db.SaveChanges();
