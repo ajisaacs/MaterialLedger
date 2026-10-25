@@ -47,6 +47,7 @@ builder.Services.AddScoped(sp => new MaterialLedger.Data.Inventory.InventoryQuer
 builder.Services.AddScoped(sp => new MaterialLedger.Data.Inventory.NestingStockQueryService(
     sp.GetRequiredService<MaterialLedger.Data.MaterialLedgerDbContext>(),
     builder.Configuration.GetValue("ReservationFreshnessThresholdDays", 90)));
+builder.Services.AddScoped<MaterialLedger.Data.Reservations.NestHoldQueryService>();
 builder.Services.AddScoped<WorkQueueQueryService>();
 builder.Services.AddHttpClient<OpenNestClient>(client =>
 {

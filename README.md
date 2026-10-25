@@ -23,12 +23,15 @@ Settings (`appsettings.json`, overridable with `__` environment variables):
 | `ConnectionStrings:MaterialLedger` | SQL Server connection string (required) |
 | `Storage:AttachmentsPath` | Attachment directory (default `App_Data/attachments`) |
 | `OpenNest:BaseUrl` | OpenNest.Server nest lookup service (default `http://barge.lan:8091/`) |
-| `Api:Keys:*` | API keys for read-only integrations |
+| `Api:Keys:CutSend` | API key for CutSend's `/api/stock`; blank disables it |
+| `Api:Keys:OpenNest` | API key for the OpenNest desktop's `/api/stock/opennest` and `/api/stock/holds`; blank disables it |
 | `SeedAccounts` | Initial users; blank `InitialPassword` skips seeding |
 
 ## API
 
-See [docs/api/v1.md](docs/api/v1.md).
+See [docs/api/v1.md](docs/api/v1.md). The cookie-based v1 routes live under `/api/v1`; the
+read-only routes for other shop programs (`/api/stock*`) take an `X-Api-Key` header instead and are
+described in its last section.
 
 ## Develop
 

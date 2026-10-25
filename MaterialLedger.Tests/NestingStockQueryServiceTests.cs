@@ -90,6 +90,40 @@ public class NestingStockQueryServiceTests : IClassFixture<SqlServerTestDatabase
     }
 
     [Fact]
+    public async Task GetByMaterialSpecIdAsync_ReturnsOnlyThatMaterialsFreeStock()
+    {
+        await using var db = _fixture.CreateContext();
+        var s = await SeedAsync(db);
+        var mapped = await SpecAsync(db, s.Family, "A36", null, 0.25m);
+        var sibling = await SpecAsync(db, s.Family, "A36", "PO", 0.25m);
+        var inactive = await SpecAsync(db, s.Family, "Old", null, 0.25m);
+        inactive.IsActive = false;
+
+        var bundle = Item(s, mapped, InventoryItemKind.FullSheetBundle, 3m, 120m, 60m);
+        var held = Item(s, mapped, InventoryItemKind.Drop, 1m, 20m, 30m);
+        var stale = Item(s, mapped, InventoryItemKind.FullSheet, 1m, 48m, 96m, observed: DateTime.UtcNow.AddDays(-200));
+        var siblingSheet = Item(s, sibling, InventoryItemKind.FullSheet, 1m, 48m, 96m);
+        var inactiveSheet = Item(s, inactive, InventoryItemKind.FullSheet, 1m, 48m, 96m);
+        db.InventoryItems.AddRange(bundle, held, stale, siblingSheet, inactiveSheet);
+        await db.SaveChangesAsync();
+        db.MaterialReservations.AddRange(
+            new MaterialReservation { InventoryItemId = bundle.InventoryItemId, Status = ReservationStatus.AwaitingCloseout, ReservedQuantity = 1, CreatedAtUtc = DateTime.UtcNow, CreatedBy = s.UserId },
+            new MaterialReservation { InventoryItemId = held.InventoryItemId, Status = ReservationStatus.Approved, ReservedQuantity = 1, CreatedAtUtc = DateTime.UtcNow, CreatedBy = s.UserId });
+        await db.SaveChangesAsync();
+        var service = new NestingStockQueryService(db, 90);
+
+        var result = await service.GetByMaterialSpecIdAsync(mapped.MaterialSpecId);
+
+        Assert.Equal(mapped.MaterialSpecId, Assert.Single(result.Specs).MaterialSpecId);
+        var row = Assert.Single(result.Items);
+        Assert.Equal((bundle.PublicItemCode, 2, 60m, 120m), (row.ItemCode, row.AvailableQuantity, row.WidthIn, row.LengthIn));
+
+        var none = await service.GetByMaterialSpecIdAsync(inactive.MaterialSpecId);
+        Assert.Empty(none.Specs);
+        Assert.Empty(none.Items);
+    }
+
+    [Fact]
     public async Task GetAsync_BlankFinishMatchesOnlyMaterialsWithoutAFinish()
     {
         await using var db = _fixture.CreateContext();

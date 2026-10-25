@@ -31,7 +31,7 @@ public sealed record NestingStockItem(
 public sealed record NestingStockResult(IReadOnlyList<NestingStockSpec> Specs, IReadOnlyList<NestingStockItem> Items);
 
 /// <summary>
-/// Read-only stock lookup for nesting (CutSend). Uses the same availability rules as the
+/// Read-only stock lookup for nesting (CutSend, OpenNest). Uses the same availability rules as the
 /// inventory search: not quarantined, depleted or scrapped, observed within the freshness
 /// threshold, and quantity left after active reservations. Items without a recorded usable
 /// size cannot be nested and are left out.
@@ -63,8 +63,26 @@ public sealed class NestingStockQueryService(MaterialLedgerDbContext db, int fre
             .OrderBy(s => s.ThicknessIn)
             .Select(s => new NestingStockSpec(s.MaterialSpecId, s.DisplayName, s.ThicknessIn, s.GaugeLabel))
             .ToListAsync(cancellationToken);
+        return new NestingStockResult(specs, await ItemsAsync(specs, cancellationToken));
+    }
+
+    /// <summary>
+    /// The stock of one catalog material, for callers that already resolved it (OpenNest's
+    /// approved mapping). An inactive or missing spec returns no specs and no items.
+    /// </summary>
+    public async Task<NestingStockResult> GetByMaterialSpecIdAsync(long materialSpecId, CancellationToken cancellationToken = default)
+    {
+        var specs = await db.MaterialSpecs
+            .Where(s => s.IsActive && s.MaterialSpecId == materialSpecId)
+            .Select(s => new NestingStockSpec(s.MaterialSpecId, s.DisplayName, s.ThicknessIn, s.GaugeLabel))
+            .ToListAsync(cancellationToken);
+        return new NestingStockResult(specs, await ItemsAsync(specs, cancellationToken));
+    }
+
+    private async Task<IReadOnlyList<NestingStockItem>> ItemsAsync(IReadOnlyList<NestingStockSpec> specs, CancellationToken cancellationToken)
+    {
         if (specs.Count == 0)
-            return new NestingStockResult(specs, []);
+            return [];
 
         var specIds = specs.Select(s => s.MaterialSpecId).ToList();
         var staleBeforeUtc = DateTime.UtcNow.AddDays(-freshnessThresholdDays);
@@ -102,7 +120,7 @@ public sealed class NestingStockQueryService(MaterialLedgerDbContext db, int fre
                 })
             .ToListAsync(cancellationToken);
 
-        var items = rows.Select(r => new NestingStockItem(
+        return rows.Select(r => new NestingStockItem(
                 r.PublicItemCode,
                 r.MaterialSpecId,
                 r.ItemKind,
@@ -116,6 +134,5 @@ public sealed class NestingStockQueryService(MaterialLedgerDbContext db, int fre
                 r.Cost,
                 r.LastObservedAtUtc))
             .ToList();
-        return new NestingStockResult(specs, items);
     }
 }

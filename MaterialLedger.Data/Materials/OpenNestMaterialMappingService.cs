@@ -38,6 +38,17 @@ public static partial class OpenNestMaterialKey
 
 public sealed class OpenNestMaterialMappingService(MaterialLedgerDbContext db, OperationLogGuard operationLog)
 {
+    /// <summary>The catalog material an approved OpenNest mapping points at; null when there is none.</summary>
+    public async Task<long?> FindApprovedSpecIdAsync(string material, string? grade, decimal thicknessIn,
+        CancellationToken cancellationToken = default)
+    {
+        var externalKey = OpenNestMaterialKey.For(material, grade, thicknessIn);
+        return await db.MaterialSpecExternalMappings
+            .Where(x => x.ExternalSystem == "OpenNest" && x.ExternalKey == externalKey && x.Status == ExternalMappingStatus.Approved)
+            .Select(x => (long?)x.MaterialSpecId)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public async Task MapAsync(Guid correlationId, MapOpenNestMaterialRequest request, int approvedBy)
     {
         var externalKey = OpenNestMaterialKey.For(request.Material, request.Grade, request.ThicknessIn);
