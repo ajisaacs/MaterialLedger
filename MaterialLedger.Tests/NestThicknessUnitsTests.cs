@@ -32,5 +32,7 @@ public sealed class NestThicknessUnitsTests
         Assert.DoesNotContain("Model.Nest.Thickness", page);
         Assert.DoesNotContain("MaterialText(Model.Nest)", page);
         Assert.Contains("ResolveAsync(Nest.Material!, Nest.MaterialGrade, ThicknessIn", model);
+        // The record's own units win; /sheets covers a server that predates them.
+        Assert.Contains("ToInches(Nest.Thickness, Nest.Units ?? SheetUnits)", model);
     }
 }

@@ -55,8 +55,8 @@ public class DetailsModel(
 
     /// <summary>
     /// The nest's thickness in inches. OpenNest's header thickness is in the nest's own units,
-    /// which only <c>/sheets</c> reports, so a millimeter nest converts here before any
-    /// mapping key, acceptance rule or display uses it.
+    /// which the record reports (or, from an older server, only <c>/sheets</c>), so a
+    /// millimeter nest converts here before any mapping key, acceptance rule or display uses it.
     /// </summary>
     public decimal ThicknessIn { get; private set; }
     public IReadOnlyList<NestSheetSlot> ProgramSheets { get; private set; } = [];
@@ -197,7 +197,7 @@ public class DetailsModel(
         SheetsUnavailable = sheets is null;
         Parts = sheets?.Parts ?? [];
         SheetUnits = sheets?.Units;
-        ThicknessIn = ToInches(Nest.Thickness, SheetUnits);
+        ThicknessIn = ToInches(Nest.Thickness, Nest.Units ?? SheetUnits);
         ProgramSheets = NestHoldPlanner.Slots(sheets);
         ProgramSheetRequirements = NestHoldPlanner.Requirements(ProgramSheets);
 
@@ -262,11 +262,8 @@ public class DetailsModel(
             ? null
             : OpenNestMaterialKey.For(nest.Material, nest.MaterialGrade, thicknessIn);
 
-    // Without /sheets the units are unknown; OpenNest reads unknown units as inches.
-    public static decimal ToInches(decimal thickness, string? units) =>
-        string.Equals(units, "millimeters", StringComparison.Ordinal)
-            ? Math.Round(thickness / 25.4m, 4, MidpointRounding.AwayFromZero)
-            : thickness;
+    // With no units reported anywhere, OpenNest reads the nest as inches.
+    public static decimal ToInches(decimal thickness, string? units) => OpenNestUnits.ThicknessToInches(thickness, units);
 
     private ReservationPlan BuildReservationPlan() => NestHoldPlanner.Build(ProgramSheets, AvailableItems, AcceptedSpecs);
 

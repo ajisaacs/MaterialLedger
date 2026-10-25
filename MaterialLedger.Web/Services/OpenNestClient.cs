@@ -106,6 +106,7 @@ public sealed class OpenNestClient(HttpClient client)
         Material = r.Material,
         MaterialGrade = r.MaterialGrade,
         Thickness = RoundThickness(r.Thickness),
+        Units = OpenNestUnits.Normalize(r.Units),
         Status = r.Status,
         PlateCount = r.PlateCount,
         PartCount = r.PartCount,
@@ -136,6 +137,7 @@ public sealed class OpenNestClient(HttpClient client)
         public string? Material { get; init; }
         public string? MaterialGrade { get; init; }
         public double Thickness { get; init; }
+        public string? Units { get; init; }
         public string? Status { get; init; }
         public int PlateCount { get; init; }
         public int PartCount { get; init; }
@@ -181,6 +183,25 @@ public sealed class OpenNestPage
     public int Limit { get; init; }
 }
 
+/// <summary>OpenNest unit names and the thickness conversion every nest page shares.</summary>
+public static class OpenNestUnits
+{
+    public const string Millimeters = "millimeters";
+    public const string Inches = "inches";
+
+    /// <summary>"millimeters" or "inches"; null when OpenNest sent none.</summary>
+    public static string? Normalize(string? units) =>
+        string.IsNullOrWhiteSpace(units) ? null
+        : string.Equals(units.Trim(), Millimeters, StringComparison.OrdinalIgnoreCase) ? Millimeters
+        : Inches;
+
+    // Thickness keys mappings against MaterialSpec's decimal(9,4): round after converting.
+    public static decimal ThicknessToInches(decimal thickness, string? units) =>
+        string.Equals(units, Millimeters, StringComparison.Ordinal)
+            ? Math.Round(thickness / 25.4m, 4, MidpointRounding.AwayFromZero)
+            : thickness;
+}
+
 public sealed class OpenNestRecord
 {
     public Guid Id { get; init; }
@@ -192,7 +213,18 @@ public sealed class OpenNestRecord
     public DateTime DateModified { get; init; }
     public string? Material { get; init; }
     public string? MaterialGrade { get; init; }
+    /// <summary>OpenNest's header thickness, in the nest's own units (<see cref="Units"/>).</summary>
     public decimal Thickness { get; init; }
+
+    /// <summary>
+    /// "millimeters" or "inches" as OpenNest.Server reports the nest's units; null from a server
+    /// that predates them, when only <c>/sheets</c> can say.
+    /// </summary>
+    public string? Units { get; init; }
+
+    /// <summary><see cref="Thickness"/> in inches; a record without units counts as inches, as OpenNest reads it.</summary>
+    public decimal ThicknessIn => OpenNestUnits.ThicknessToInches(Thickness, Units);
+
     // draft | quote | toBeCut | hasBeenCut; kept as text so a status added later still renders.
     public string? Status { get; init; }
     public int PlateCount { get; init; }

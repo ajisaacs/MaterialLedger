@@ -94,6 +94,19 @@ public sealed class OpenNestClientTests
         Assert.Equal("onHold", nest!.Status);
     }
 
+    [Theory]
+    [InlineData(",\"units\":\"millimeters\"", "millimeters", 0.375)]
+    [InlineData(",\"units\":\"Inches\"", "inches", 9.525)]
+    [InlineData("", null, 9.525)] // a server that predates record units
+    public async Task GetNestAsync_reads_units_and_converts_the_thickness(string unitsField, string? units, double thicknessIn)
+    {
+        var json = NestJson("toBeCut", thickness: "9.525").Replace("\"status\":", unitsField.TrimStart(',') + (unitsField.Length > 0 ? "," : "") + "\"status\":");
+        var nest = await CreateClient(new StubHandler(HttpStatusCode.OK, json)).GetNestAsync(Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(units, nest!.Units);
+        Assert.Equal((decimal)thicknessIn, nest.ThicknessIn);
+    }
+
     [Fact]
     public async Task GetNestAsync_returns_null_on_404()
     {

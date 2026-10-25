@@ -47,6 +47,8 @@ public sealed class NestPresentationTests
         Assert.Contains("IndexModel.MaterialText(nest)", page);
         Assert.Equal("Steel A36 0.25\"", IndexModel.MaterialText(new OpenNestRecord { Material = "Steel", MaterialGrade = "A36", Thickness = 0.25m }));
         Assert.Equal("Aluminum 0.125\"", IndexModel.MaterialText(new OpenNestRecord { Material = "Aluminum", Thickness = 0.125m }));
+        // A millimeter nest's header thickness is millimeters; the list shows inches.
+        Assert.Equal("Steel HR 0.375\"", IndexModel.MaterialText(new OpenNestRecord { Material = "Steel", MaterialGrade = "HR", Thickness = 9.525m, Units = "millimeters" }));
     }
 
     [Fact]

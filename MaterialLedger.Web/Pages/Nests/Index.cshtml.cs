@@ -31,8 +31,9 @@ public class IndexModel(OpenNestClient openNest, OpenNestCutNestService cutNests
     public static string StatusLabel(string? status) =>
         StatusOptions.FirstOrDefault(x => string.Equals(x.Value, status, StringComparison.OrdinalIgnoreCase)).Label ?? status ?? "";
 
-    // The list has no /sheets, so its thickness is OpenNest's header value in the nest's units.
-    public static string MaterialText(OpenNestRecord nest) => MaterialText(nest, nest.Thickness);
+    // The record's units convert the header thickness; a server that predates them sends none,
+    // and its nests show as inches.
+    public static string MaterialText(OpenNestRecord nest) => MaterialText(nest, nest.ThicknessIn);
 
     public static string MaterialText(OpenNestRecord nest, decimal thicknessIn) =>
         string.Join(" ", new[] { nest.Material, nest.MaterialGrade, $"{thicknessIn:0.####}\"" }.Where(value => !string.IsNullOrWhiteSpace(value)));
