@@ -3,6 +3,8 @@ using MaterialLedger.Data;
 using MaterialLedger.Data.Idempotency;
 using MaterialLedger.Data.Models;
 using MaterialLedger.Data.Reservations;
+using MaterialLedger.Web.Pages.Nests;
+using MaterialLedger.Web.Services;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -236,6 +238,63 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         Assert.Equal(nestId, reservation.OpenNestNestId);
         Assert.Equal("NEST-ON-1", reservation.NestName);
     }
+
+    [Fact]
+    public async Task CreateReservationBatchAsync_NestPlan_CopiesEachPlateExpectedRemnantAsOpenNest()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var withDrop = NewDrop(slotId, specId, userId);
+        var withoutDrop = NewDrop(slotId, specId, userId);
+        db.InventoryItems.AddRange(withDrop, withoutDrop);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var nestId = Guid.NewGuid();
+        var remnant = new OpenNestExpectedRemnant { Width = 4.5m, Length = 24m, Source = "cutoff" };
+
+        var results = await service.CreateReservationBatchAsync(Guid.NewGuid(), NestHoldPlanner.BuildHoldRequests(nestId, "NEST-ON-3",
+        [
+            PlannedHold(withDrop.InventoryItemId, new NestSheetSlot(12, 24, 0, null, remnant)),
+            PlannedHold(withoutDrop.InventoryItemId, new NestSheetSlot(12, 24, 1, null, null)),
+        ]), userId);
+
+        db.ChangeTracker.Clear();
+        var reservations = await db.MaterialReservations.Include(x => x.ExpectedRemnants)
+            .Where(x => x.OpenNestNestId == nestId).ToDictionaryAsync(x => x.InventoryItemId);
+        Assert.Equal(2, results.Count);
+        var held = reservations[withDrop.InventoryItemId];
+        var drop = Assert.Single(held.ExpectedRemnants);
+        Assert.Equal((4.5m, 24m, ExpectedRemainderSource.OpenNest), (drop.WidthIn, drop.LengthIn, drop.SourceType));
+        Assert.Equal((4.5m, 24m, ExpectedRemainderSource.OpenNest), (held.ExpectedRemainderWidthIn!.Value, held.ExpectedRemainderLengthIn!.Value, held.ExpectedRemainderSourceType!.Value));
+        Assert.Empty(reservations[withoutDrop.InventoryItemId].ExpectedRemnants);
+    }
+
+    [Fact]
+    public async Task CreateReservationBatchAsync_NestPlanWithAnUnholdableSheet_CreatesNoHoldsOrDrops()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var available = NewDrop(slotId, specId, userId);
+        var quarantined = NewDrop(slotId, specId, userId, InventoryItemStatus.Quarantined);
+        db.InventoryItems.AddRange(available, quarantined);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var nestId = Guid.NewGuid();
+        var remnant = new OpenNestExpectedRemnant { Width = 4.5m, Length = 24m, Source = "cutoff" };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateReservationBatchAsync(Guid.NewGuid(),
+            NestHoldPlanner.BuildHoldRequests(nestId, "NEST-ON-4",
+            [
+                PlannedHold(available.InventoryItemId, new NestSheetSlot(12, 24, 0, null, remnant)),
+                PlannedHold(quarantined.InventoryItemId, new NestSheetSlot(12, 24, 0, null, remnant)),
+            ]), userId));
+
+        Assert.False(await db.MaterialReservations.AnyAsync(x => x.OpenNestNestId == nestId));
+        Assert.False(await db.MaterialReservations.AnyAsync(x => x.InventoryItemId == available.InventoryItemId));
+    }
+
+    private static NestPlannedHold PlannedHold(long itemId, NestSheetSlot sheet) =>
+        new(sheet, itemId, "ITEM", "SLOT", sheet.WidthIn, sheet.LengthIn, "A36 1/4in", 0, null, false);
 
     [Fact]
     public async Task CreateReservationBatchAsync_OpenNestNest_PersistsNestIdAndNameOnEveryHold()

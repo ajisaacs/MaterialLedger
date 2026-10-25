@@ -24,7 +24,8 @@ public record InventoryFilter(
     IReadOnlyCollection<string>? Finishes = null,
     IReadOnlyCollection<decimal>? ThicknessesIn = null,
     IReadOnlyCollection<InventoryItemKind>? ItemKinds = null,
-    IReadOnlyCollection<string>? LocationCodes = null);
+    IReadOnlyCollection<string>? LocationCodes = null,
+    IReadOnlyCollection<long>? MaterialSpecIds = null);
 
 public sealed record InventoryFilterOptions(
     IReadOnlyList<string> MaterialFamilies,
@@ -38,6 +39,7 @@ public class InventoryItemSummary
 {
     public required long InventoryItemId { get; init; }
     public required string PublicItemCode { get; init; }
+    public long MaterialSpecId { get; init; }
     public required string MaterialSpecDisplayName { get; init; }
     public required string MaterialDescription { get; init; }
     public required decimal ThicknessIn { get; init; }
@@ -129,6 +131,9 @@ public class InventoryQueryService(MaterialLedgerDbContext db, int freshnessThre
 
         if (filter is not null)
         {
+            if (filter.MaterialSpecIds is not null)
+                query = query.Where(x => filter.MaterialSpecIds.Contains(x.spec.MaterialSpecId));
+
             if (filter.MaterialFamilies is not null)
                 query = query.Where(x => filter.MaterialFamilies.Contains(x.spec.MaterialFamily));
             else if (!string.IsNullOrWhiteSpace(filter.MaterialFamily))
@@ -223,6 +228,7 @@ public class InventoryQueryService(MaterialLedgerDbContext db, int freshnessThre
     {
         InventoryItemId = row.Item.InventoryItemId,
         PublicItemCode = row.Item.PublicItemCode,
+        MaterialSpecId = row.Spec.MaterialSpecId,
         MaterialSpecDisplayName = row.Spec.DisplayName,
         MaterialDescription = DescribeMaterial(row.Spec.MaterialFamily, row.Spec.Grade, row.Spec.Finish),
         ThicknessIn = row.Spec.ThicknessIn,
@@ -254,6 +260,7 @@ public class InventoryQueryService(MaterialLedgerDbContext db, int freshnessThre
                 {
                     InventoryItemId = item.InventoryItemId,
                     PublicItemCode = item.PublicItemCode,
+                    MaterialSpecId = spec.MaterialSpecId,
                     MaterialSpecDisplayName = spec.DisplayName,
                     MaterialDescription = spec.MaterialFamily
                         + (string.IsNullOrEmpty(spec.Grade) ? "" : " " + spec.Grade)

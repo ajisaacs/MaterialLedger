@@ -151,6 +151,78 @@ public sealed class OpenNestClientTests
     }
 
     [Fact]
+    public async Task GetSheetsAsync_without_units_or_plates_reads_inches_and_no_plates()
+    {
+        var client = CreateClient(new StubHandler(HttpStatusCode.OK, """
+            {"nestId":"3f2b6c1e-8d4a-4f6b-9a2e-1c5d7e9f0a1b","revision":1,"sheets":[{"width":48,"length":96,"quantity":1}],"parts":[]}
+            """));
+
+        var sheets = await client.GetSheetsAsync(Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal("inches", sheets!.Units);
+        Assert.Empty(sheets.Plates);
+        var sheet = Assert.Single(sheets.Sheets);
+        Assert.Equal((48m, 96m), (sheet.Width, sheet.Length));
+    }
+
+    [Fact]
+    public async Task GetSheetsAsync_converts_millimeter_sheets_plates_and_remnants_to_rounded_inches()
+    {
+        var client = CreateClient(new StubHandler(HttpStatusCode.OK, """
+            {
+              "nestId":"3f2b6c1e-8d4a-4f6b-9a2e-1c5d7e9f0a1b","revision":2,"units":"millimeters",
+              "sheets":[{"width":762,"length":1333.5,"quantity":2}],
+              "parts":[],
+              "plates":[
+                {"index":0,"width":762,"length":1333.5,"quantity":2,"stockItemCodes":[" DROP-1182 ",""],
+                 "expectedRemnant":{"width":254.0001,"length":762,"source":"offcut"}},
+                {"index":1,"width":1219.2,"length":2438.4,"quantity":1,"stockItemCodes":null,
+                 "expectedRemnant":{"width":0.0001,"length":10,"source":"cutoff"}}
+              ]
+            }
+            """));
+
+        var sheets = await client.GetSheetsAsync(Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal("millimeters", sheets!.Units);
+        var sheet = Assert.Single(sheets.Sheets);
+        Assert.Equal((30m, 52.5m), (sheet.Width, sheet.Length));
+        Assert.Collection(sheets.Plates,
+            plate =>
+            {
+                Assert.Equal((0, 30m, 52.5m, 2), (plate.Index, plate.Width, plate.Length, plate.Quantity));
+                Assert.Equal(["DROP-1182", null], plate.StockItemCodes);
+                Assert.Equal((10m, 30m, "offcut"), (plate.ExpectedRemnant!.Width, plate.ExpectedRemnant.Length, plate.ExpectedRemnant.Source));
+            },
+            plate =>
+            {
+                Assert.Equal((48m, 96m), (plate.Width, plate.Length));
+                Assert.Empty(plate.StockItemCodes);
+                // 0.0001 mm rounds to nothing in inches, so there is no expected drop.
+                Assert.Null(plate.ExpectedRemnant);
+            });
+    }
+
+    [Theory]
+    [InlineData("inches")]
+    [InlineData("furlongs")]
+    public async Task GetSheetsAsync_leaves_inch_and_unknown_unit_sizes_unconverted(string units)
+    {
+        var client = CreateClient(new StubHandler(HttpStatusCode.OK, $$"""
+            {"nestId":"3f2b6c1e-8d4a-4f6b-9a2e-1c5d7e9f0a1b","revision":1,"units":"{{units}}",
+             "sheets":[{"width":48.0004,"length":96,"quantity":1}],"parts":[],
+             "plates":[{"index":0,"width":48.0004,"length":96,"quantity":1,"stockItemCodes":[],"expectedRemnant":null}]}
+            """));
+
+        var sheets = await client.GetSheetsAsync(Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal("inches", sheets!.Units);
+        Assert.Equal(48m, Assert.Single(sheets.Sheets).Width);
+        Assert.Equal(48m, Assert.Single(sheets.Plates).Width);
+        Assert.Null(sheets.Plates[0].ExpectedRemnant);
+    }
+
+    [Fact]
     public async Task GetNestAsync_keeps_eighth_fraction_thickness_exact()
     {
         var client = CreateClient(new StubHandler(HttpStatusCode.OK, NestJson("toBeCut", thickness: "0.1875")));

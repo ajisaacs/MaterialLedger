@@ -188,7 +188,7 @@ public sealed class NestPresentationTests
 
         Assert.Contains("@if (Model.SheetsUnavailable)", page);
         Assert.Contains("OpenNest did not return sheet sizes for this nest", page);
-        Assert.Contains("Model.SheetsUnavailable || Model.Mapping?.MaterialSpec is null || Model.ProgramSheetRequirements.Count == 0 ? \"disabled\" : null", page);
+        Assert.Contains("Model.SheetsUnavailable || Model.AcceptedSpecs.Count == 0 || Model.ProgramSheetRequirements.Count == 0 ? \"disabled\" : null", page);
     }
 
     [Fact]
@@ -295,9 +295,83 @@ public sealed class NestPresentationTests
     }
 
     [Fact]
+    public async Task Nest_details_plans_holds_from_the_acceptance_rule_with_coded_items_and_substitutes()
+    {
+        await using var db = CreateDb();
+        await SeedRuleStockAsync(db);
+        var handler = new RoutingHandler()
+            .Add($"api/nests/{NestId}/sheets", HttpStatusCode.OK, $$$"""
+                {"nestId":"{{{NestId}}}","revision":3,"units":"inches",
+                 "sheets":[{"width":30,"length":52.5,"quantity":2},{"width":48,"length":96,"quantity":1}],
+                 "parts":[],
+                 "plates":[
+                   {"index":0,"width":30,"length":52.5,"quantity":2,"stockItemCodes":["DROP-1182"],
+                    "expectedRemnant":{"width":10,"length":30,"source":"cutoff"}},
+                   {"index":1,"width":48,"length":96,"quantity":1,"stockItemCodes":[],"expectedRemnant":null}]}
+                """)
+            .Add($"api/nests/{NestId}", HttpStatusCode.OK, NestJson("toBeCut", grade: "HR"));
+        var model = NewDetailsModel(db, handler);
+
+        await model.OnGetAsync(NestId);
+
+        Assert.True(model.HasAcceptanceRule);
+        Assert.Null(model.Mapping);
+        Assert.Equal([(21L, 1, (string?)null), (22L, 2, "A1011 P&O for HR")],
+            model.AcceptedSpecs.Select(spec => (spec.MaterialSpecId, spec.Rank, spec.SubstituteLabel)));
+        Assert.Equal(["DROP-1182", "DROP-2", "PO-SHEET"], model.AvailableItems.Select(item => item.PublicItemCode));
+        Assert.Empty(model.Plan.Shortfalls);
+        Assert.Empty(model.Plan.Notices);
+        Assert.Collection(model.Plan.Holds,
+            hold => { Assert.Equal(("DROP-1182", true, (string?)null), (hold.ItemCode, hold.HeldByCode, hold.SubstituteLabel)); Assert.Equal(10m, hold.Sheet.ExpectedRemnant!.Width); },
+            hold => { Assert.Equal(("DROP-2", false, (string?)"A1011 P&O for HR"), (hold.ItemCode, hold.HeldByCode, hold.SubstituteLabel)); Assert.Equal(30m, hold.Sheet.ExpectedRemnant!.Length); },
+            hold => { Assert.Equal(("PO-SHEET", false, (string?)"A1011 P&O for HR"), (hold.ItemCode, hold.HeldByCode, hold.SubstituteLabel)); Assert.Null(hold.Sheet.ExpectedRemnant); });
+    }
+
+    [Fact]
+    public async Task Nest_details_converts_a_millimeter_nest_before_matching_inventory()
+    {
+        await using var db = CreateDb();
+        await SeedRuleStockAsync(db);
+        var handler = new RoutingHandler()
+            .Add($"api/nests/{NestId}/sheets", HttpStatusCode.OK, $$"""
+                {"nestId":"{{NestId}}","revision":3,"units":"millimeters",
+                 "sheets":[{"width":1219.2,"length":2438.4,"quantity":1}],"parts":[]}
+                """)
+            .Add($"api/nests/{NestId}", HttpStatusCode.OK, NestJson("toBeCut", grade: "HR"));
+        var model = NewDetailsModel(db, handler);
+
+        await model.OnGetAsync(NestId);
+
+        Assert.Equal("millimeters", model.SheetUnits);
+        Assert.Equal([new ProgramSheetRequirement(48, 96, 1)], model.ProgramSheetRequirements);
+        Assert.Equal("PO-SHEET", Assert.Single(model.Plan.Holds).ItemCode);
+    }
+
+    [Fact]
+    public async Task Nest_details_without_a_mapping_or_rule_still_offers_the_map_flow_and_blocks_holds()
+    {
+        await using var db = CreateDb();
+        var handler = new RoutingHandler()
+            .Add($"api/nests/{NestId}/sheets", HttpStatusCode.OK, $$"""
+                {"nestId":"{{NestId}}","revision":3,"sheets":[{"width":48,"length":96,"quantity":1}],"parts":[]}
+                """)
+            .Add($"api/nests/{NestId}", HttpStatusCode.OK, NestJson("toBeCut"));
+        var model = NewDetailsModel(db, handler);
+
+        var result = await model.OnPostReserveProgramSheetsAsync(NestId);
+
+        Assert.IsType<PageResult>(result);
+        Assert.False(model.HasAcceptanceRule);
+        Assert.Empty(model.AcceptedSpecs);
+        Assert.StartsWith("Map the OpenNest material or give it an acceptance rule", model.Error);
+        Assert.Contains("Map catalog material", ReadPage("Nests", "Details.cshtml"));
+    }
+
+    [Fact]
     public void Nest_holds_carry_the_OpenNest_nest_id_and_name()
     {
-        var requests = DetailsModel.BuildHoldRequests(NestId, "N-1001", [5, 5, 9]);
+        var requests = NestHoldPlanner.BuildHoldRequests(NestId, "N-1001",
+            [PlannedHold(5), PlannedHold(5), PlannedHold(9)]);
 
         Assert.Equal([5L, 5L, 9L], requests.Select(x => x.InventoryItemId));
         Assert.All(requests, request =>
@@ -317,6 +391,39 @@ public sealed class NestPresentationTests
         Assert.Contains("asp-page=\"/Nests/Index\">Nests</a>", home);
     }
 
+    private static NestPlannedHold PlannedHold(long itemId) =>
+        new(new NestSheetSlot(48, 96, null, null, null), itemId, $"ITEM-{itemId}", "S-1", 48, 96, "Steel", 0, null, false);
+
+    // Rule Steel|HR accepts Steel HR first, then Steel A1011 P&O. DROP-1182 is the HR drop the
+    // nest was programmed on; DROP-2 and PO-SHEET are P&O substitutes.
+    private static async Task SeedRuleStockAsync(MaterialLedgerDbContext db)
+    {
+        var user = new AppUser { AppUserId = 7, Username = "manager", DisplayName = "Manager", PasswordHash = "hash" };
+        var hr = new MaterialSpec { MaterialSpecId = 21, MaterialFamily = "Steel", Grade = "HR", DisplayName = "Steel HR 1/4", ThicknessIn = .25m, IsActive = true };
+        var po = new MaterialSpec { MaterialSpecId = 22, MaterialFamily = "Steel", Grade = "A1011", Finish = "P&O", DisplayName = "Steel A1011 P&O 1/4", ThicknessIn = .25m, IsActive = true };
+        var location = new InventoryLocation { InventoryLocationId = 1, LocationCode = "S-1", DisplayName = "Shelf 1", LocationType = InventoryLocationType.Shelf, StorageMode = InventoryStorageMode.RolloutShelf, IsActive = true };
+        InventoryItem Item(long id, string code, MaterialSpec spec, decimal width, decimal length) => new()
+        {
+            InventoryItemId = id, PublicItemCode = code, MaterialSpec = spec, InventoryLocation = location, ItemKind = InventoryItemKind.Drop,
+            Status = InventoryItemStatus.Available, QuantityOnHand = 1, UsableWidthIn = width, UsableLengthIn = length,
+            ShapeClassification = ShapeClassification.Rectangular, LastObservedAtUtc = DateTime.UtcNow, LastObservedByUser = user,
+        };
+        db.InventoryItems.AddRange(
+            Item(1, "DROP-1182", hr, 30, 52.5m),
+            Item(2, "DROP-2", po, 52.5m, 30),
+            Item(3, "PO-SHEET", po, 48, 96));
+        db.OpenNestAcceptanceRules.Add(new OpenNestAcceptanceRule
+        {
+            ExternalKey = OpenNestMaterialKey.ForRule("Steel", "HR"), UpdatedBy = 7,
+            Entries =
+            [
+                new OpenNestAcceptanceEntry { Rank = 1, MaterialFamily = "Steel", Grade = "HR" },
+                new OpenNestAcceptanceEntry { Rank = 2, MaterialFamily = "Steel", Grade = "A1011", Finish = "P&O" },
+            ],
+        });
+        await db.SaveChangesAsync();
+    }
+
     private static async Task SeedMappingAsync(MaterialLedgerDbContext db)
     {
         var steel = new MaterialSpec { MaterialSpecId = 11, MaterialFamily = "Steel", Grade = "A36", DisplayName = "Steel A36 1/4", ThicknessIn = .25m, IsActive = true };
@@ -334,6 +441,7 @@ public sealed class NestPresentationTests
         var operationLog = new OperationLogGuard(db);
         return new DetailsModel(
             CreateClient(handler), db, new InventoryQueryService(db, 90), new OpenNestMaterialMappingService(db, operationLog),
+            new OpenNestAcceptanceRuleService(db, operationLog),
             new ReservationService(db, operationLog, 90), new OpeningBalanceService(db, operationLog))
         {
             PageContext = new PageContext

@@ -83,10 +83,31 @@ else
                         <dt>Grade</dt><dd>@Model.Nest.MaterialGrade</dd>
                         <dt>Thickness</dt><dd>@Model.Nest.Thickness.ToString("0.####") in</dd>
                     </dl>
+                    <div class="nest-acceptance" aria-label="Accepted catalog materials">
+                        <span>Accepted by</span>
+                        @if (Model.AcceptedSpecs.Count > 0)
+                        {
+                            <strong>@(Model.Mapping?.MaterialSpec is not null && Model.HasAcceptanceRule ? "Exact mapping, then acceptance rule" : Model.HasAcceptanceRule ? $"Acceptance rule for {IndexModel.MaterialText(Model.Nest)}" : "Exact mapping")</strong>
+                            <ol class="nest-acceptance-list">
+                                @foreach (var spec in Model.AcceptedSpecs)
+                                {
+                                    <li><span class="nest-acceptance-rank">@DetailsModel.RankSource(spec.Rank)</span> @spec.DisplayName @if (spec.SubstituteLabel is not null) { <span class="nest-substitute">Substitute: @spec.SubstituteLabel</span> }</li>
+                                }
+                            </ol>
+                        }
+                        else if (Model.HasAcceptanceRule)
+                        {
+                            <strong class="nest-mapping-unset">The acceptance rule has no active catalog material at @Model.Nest.Thickness.ToString("0.####") in</strong>
+                        }
+                        else
+                        {
+                            <strong class="nest-mapping-unset">No exact mapping or acceptance rule</strong>
+                        }
+                    </div>
                     @if (User.IsInRole("Programmer") || User.IsInRole("Manager"))
                     {
                         <div class="nest-mapping-summary">
-                            <span>Catalog material</span>
+                            <span>Exact mapping</span>
                             @if (Model.Mapping?.MaterialSpec is not null)
                             {
                                 <strong>@Model.Mapping.MaterialSpec.DisplayName</strong>
@@ -114,6 +135,10 @@ else
                     }
                     else
                     {
+                        @if (string.Equals(Model.SheetUnits, "millimeters", StringComparison.Ordinal))
+                        {
+                            <p class="nest-units-note">This nest is in millimeters; sizes are shown converted to inches.</p>
+                        }
                         <table class="nest-requirements-table">
                             <thead><tr><th>Program sheet size</th><th>Qty</th></tr></thead>
                             <tbody>
@@ -127,13 +152,13 @@ else
                     @if (User.IsInRole("Programmer") || User.IsInRole("Manager"))
                     {
                         <div class="nest-requirements-action">
-                            @if (Model.Mapping?.MaterialSpec is null)
+                            @if (Model.AcceptedSpecs.Count == 0)
                             {
-                                <p>Map the OpenNest material before reserving the program sheets.</p>
+                                <p>Map the OpenNest material, or give it an acceptance rule, before reserving the program sheets.</p>
                             }
                             <form method="post" asp-page-handler="ReserveProgramSheets">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="button button-primary" @(Model.SheetsUnavailable || Model.Mapping?.MaterialSpec is null || Model.ProgramSheetRequirements.Count == 0 ? "disabled" : null)>Reserve all program sheets</button>
+                                <button type="submit" class="button button-primary" @(Model.SheetsUnavailable || Model.AcceptedSpecs.Count == 0 || Model.ProgramSheetRequirements.Count == 0 ? "disabled" : null)>Reserve all program sheets</button>
                             </form>
                         </div>
                     }
@@ -207,7 +232,7 @@ else
                         <textarea asp-for="FoundSheetNotes" maxlength="1000" placeholder="Optional condition or identification notes"></textarea>
                     </label>
                     <button type="submit" class="button button-primary">Record found sheet and retry reservation</button>
-                    <a class="button button-secondary" asp-page="/Inventory/Search" asp-route-MaterialFamily="@Model.Mapping?.MaterialSpec?.MaterialFamily" asp-route-Grade="@Model.Mapping?.MaterialSpec?.Grade" asp-route-Finish="@Model.Mapping?.MaterialSpec?.Finish" asp-route-ThicknessIn="@Model.Mapping?.MaterialSpec?.ThicknessIn" asp-route-AvailableOnly="true">Continue inventory search</a>
+                    <a class="button button-secondary" asp-page="/Inventory/Search" asp-route-MaterialFamily="@Model.PreferredMaterialSpec?.MaterialFamily" asp-route-Grade="@Model.PreferredMaterialSpec?.Grade" asp-route-Finish="@Model.PreferredMaterialSpec?.Finish" asp-route-ThicknessIn="@Model.PreferredMaterialSpec?.ThicknessIn" asp-route-AvailableOnly="true">Continue inventory search</a>
                     <button type="button" class="button button-secondary" onclick="document.getElementById('nest-found-sheet-dialog').close()">Cancel</button>
                 </form>
             </dialog>
@@ -287,31 +312,68 @@ else
             </script>
         }
 
+        @if (Model.AcceptedSpecs.Count > 0 && Model.ProgramSheets.Count > 0 && Model.ProgramReservations.Count == 0)
+        {
+            <section class="nest-stock-panel nest-plan-panel" aria-label="Hold plan">
+                <div class="nest-panel-heading"><div><p class="eyebrow">Material Ledger hold plan</p><h2>Hold plan</h2></div><p>@Model.Plan.Holds.Count of @Model.ProgramSheets.Count sheet@(Model.ProgramSheets.Count == 1 ? "" : "s") matched</p></div>
+                <p class="nest-stock-intro">Sheets OpenNest nested on a ledger item hold that item. Other sheets take an exact-size item, preferred material first.</p>
+                @if (Model.Plan.Notices.Count > 0)
+                {
+                    <ul class="nest-plan-notices" role="status">
+                        @foreach (var notice in Model.Plan.Notices) { <li>@notice</li> }
+                    </ul>
+                }
+                <div class="nest-plan-table-wrap">
+                <table class="nest-stock-table nest-plan-table">
+                    <thead><tr><th>Plate</th><th>Sheet size</th><th>Item</th><th>Material</th><th>Location</th><th>Expected drop</th></tr></thead>
+                    <tbody>
+                    @foreach (var hold in Model.Plan.Holds)
+                    {
+                        <tr>
+                            <td>@(hold.Sheet.PlateIndex is { } plate ? $"{plate + 1}" : "—")</td>
+                            <td>@MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(hold.Sheet.WidthIn, hold.Sheet.LengthIn) in</td>
+                            <td>@hold.ItemCode@(hold.HeldByCode ? " (nested on)" : "")</td>
+                            <td>@hold.MaterialSpecDisplayName @if (hold.SubstituteLabel is not null) { <span class="nest-substitute">Substitute: @hold.SubstituteLabel</span> }</td>
+                            <td>@hold.LocationCode</td>
+                            <td>@(hold.Sheet.ExpectedRemnant is { } drop ? $"{MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(drop.Width, drop.Length)} in" : "—")</td>
+                        </tr>
+                    }
+                    @foreach (var shortfall in Model.Plan.Shortfalls)
+                    {
+                        <tr class="nest-plan-short"><td>—</td><td>@MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(shortfall.WidthIn, shortfall.LengthIn) in</td><td colspan="4">@shortfall.Quantity sheet@(shortfall.Quantity == 1 ? "" : "s") short</td></tr>
+                    }
+                    </tbody>
+                </table>
+                </div>
+            </section>
+        }
+
         <section class="nest-stock-panel" aria-label="Matching on-hand material">
             <div class="nest-panel-heading"><div><p class="eyebrow">Material Ledger inventory</p><h2>On-hand material</h2></div><p>@Model.AvailableItems.Count available item@(Model.AvailableItems.Count == 1 ? "" : "s")</p></div>
-            <p class="nest-stock-intro">Only exact programmed sheet sizes can be reserved. This action creates all required holds together or creates none.</p>
-            @if (Model.Mapping?.MaterialSpec is null)
+            <p class="nest-stock-intro">Only exact programmed sheet sizes, or the item a sheet was nested on, can be reserved. This action creates all required holds together or creates none.</p>
+            @if (Model.AcceptedSpecs.Count == 0)
             {
-                <p class="empty-state nest-empty">Map this OpenNest material to the Material Ledger catalog before selecting on-hand material.</p>
+                <p class="empty-state nest-empty">Map this OpenNest material to the Material Ledger catalog, or give it an acceptance rule, before selecting on-hand material.</p>
             }
             else if (Model.AvailableItems.Count == 0)
             {
-                <p class="empty-state nest-empty">No current, available Material Ledger items match @Model.Mapping.MaterialSpec.DisplayName.</p>
+                <p class="empty-state nest-empty">No current, available Material Ledger items match @string.Join(", ", Model.AcceptedSpecs.Select(spec => spec.DisplayName)).</p>
             }
             else
             {
                 <table class="nest-stock-table">
-                    <thead><tr><th>Item</th><th>Available</th><th>Usable size</th><th>Location</th></tr></thead>
+                    <thead><tr><th>Item</th><th>Material</th><th>Available</th><th>Usable size</th><th>Location</th></tr></thead>
                     <tbody>
                     @foreach (var item in Model.AvailableItems)
                     {
-                        <tr><td>@item.PublicItemCode</td><td>@DisplayFormat.Quantity(item.AvailableQuantity)</td><td>@item.UsableWidthIn?.ToString("0.###") × @item.UsableLengthIn?.ToString("0.###") in</td><td>@item.LocationCode</td></tr>
+                        var accepted = Model.AcceptedSpecFor(item);
+                        <tr><td>@item.PublicItemCode</td><td>@item.MaterialSpecDisplayName @if (accepted?.SubstituteLabel is not null) { <span class="nest-substitute">Substitute: @accepted.SubstituteLabel</span> }</td><td>@DisplayFormat.Quantity(item.AvailableQuantity)</td><td>@item.UsableWidthIn?.ToString("0.###") × @item.UsableLengthIn?.ToString("0.###") in</td><td>@item.LocationCode</td></tr>
                     }
                     </tbody>
                 </table>
                 @if (User.IsInRole("Programmer") || User.IsInRole("Manager"))
                 {
-                    <div class="nest-stock-actions"><span>Exact-match inventory for the required program sheets.</span></div>
+                    <div class="nest-stock-actions"><span>Inventory of every accepted material, preferred first.</span></div>
                 }
             }
         </section>

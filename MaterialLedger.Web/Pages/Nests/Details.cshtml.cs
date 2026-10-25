@@ -21,6 +21,7 @@ public class DetailsModel(
     MaterialLedgerDbContext db,
     InventoryQueryService inventory,
     OpenNestMaterialMappingService mappings,
+    OpenNestAcceptanceRuleService acceptance,
     ReservationService reservations,
     OpeningBalanceService openingBalance) : PageModel
 {
@@ -40,10 +41,20 @@ public class DetailsModel(
     public bool SheetsUnavailable { get; private set; }
     public bool AlreadyCut => string.Equals(Nest?.Status, "hasBeenCut", StringComparison.OrdinalIgnoreCase);
     public MaterialSpecExternalMapping? Mapping { get; private set; }
+    // True when an acceptance rule names this OpenNest material + grade, whatever it resolves to.
+    public bool HasAcceptanceRule { get; private set; }
+    /// <summary>The catalog materials hold planning searches, in rank order (0 = exact mapping).</summary>
+    public IReadOnlyList<NestAcceptedSpec> AcceptedSpecs { get; private set; } = [];
+    public NestAcceptedSpec? PreferredSpec => AcceptedSpecs.FirstOrDefault();
+    public MaterialSpec? PreferredMaterialSpec { get; private set; }
     public IReadOnlyList<MaterialSpec> MaterialSpecs { get; private set; } = [];
     public IReadOnlyList<CatalogMaterialGroup> MaterialGroups { get; private set; } = [];
     public IReadOnlyList<InventoryItemSummary> AvailableItems { get; private set; } = [];
+    // The nest's units as OpenNest reported them; sheet sizes here are always converted to inches.
+    public string? SheetUnits { get; private set; }
+    public IReadOnlyList<NestSheetSlot> ProgramSheets { get; private set; } = [];
     public IReadOnlyList<ProgramSheetRequirement> ProgramSheetRequirements { get; private set; } = [];
+    public ReservationPlan Plan { get; private set; } = new([], [], []);
     public IReadOnlyList<ProgramSheetShortfall> ProgramSheetShortfalls { get; private set; } = [];
     public IReadOnlyList<MaterialReservation> ProgramReservations { get; private set; } = [];
     public IReadOnlyList<InventoryLocation> MaterialLocations { get; private set; } = [];
@@ -87,9 +98,9 @@ public class DetailsModel(
             Error = "OpenNest did not return sheet sizes for this nest, so no holds can be created yet.";
             return Page();
         }
-        if (Mapping?.MaterialSpec is null || ProgramSheetRequirements.Count == 0)
+        if (AcceptedSpecs.Count == 0 || ProgramSheetRequirements.Count == 0)
         {
-            Error = "Map the OpenNest material and confirm its program sheet sizes before creating holds.";
+            Error = "Map the OpenNest material or give it an acceptance rule, and confirm its program sheet sizes, before creating holds.";
             return Page();
         }
 
@@ -103,7 +114,7 @@ public class DetailsModel(
             return Page();
         }
 
-        return await CreateReservationBatchAsync(id, plan.ItemIds);
+        return await CreateReservationBatchAsync(id, plan);
     }
 
     public async Task<IActionResult> OnPostRecordFoundSheetAsync(Guid id)
@@ -111,7 +122,7 @@ public class DetailsModel(
         if (!User.IsInRole("Programmer") && !User.IsInRole("Manager")) return Forbid();
         await LoadAsync(id);
         if (Nest is null && Error is not null) return Page();
-        if (Nest is null || Mapping?.MaterialSpec is null) return NotFound();
+        if (Nest is null || PreferredSpec is null) return NotFound();
 
         var plan = BuildReservationPlan();
         var shortfall = plan.Shortfalls.SingleOrDefault(x => x.WidthIn == FoundSheetWidthIn && x.LengthIn == FoundSheetLengthIn);
@@ -132,11 +143,12 @@ public class DetailsModel(
                 ? $"Found while preparing nest {Nest.Name}."
                 : $"Found while preparing nest {Nest.Name}. {FoundSheetNotes.Trim()}";
             // Each found drop remains a distinct, auditable physical item rather than being merged
-            // into a bundle. This preserves the one-sheet-per-reservation rule.
+            // into a bundle. This preserves the one-sheet-per-reservation rule. It is recorded as the
+            // preferred accepted material, so the recheck holds it ahead of any substitute.
             for (var count = 0; count < FoundSheetQuantity; count++)
             {
                 await openingBalance.RecordOpeningBalanceAsync(Guid.NewGuid(), new OpeningBalanceRequest(
-                    location.InventoryLocationId, Mapping.MaterialSpecId, InventoryItemKind.Drop, 1,
+                    location.InventoryLocationId, PreferredSpec.MaterialSpecId, InventoryItemKind.Drop, 1,
                     FoundSheetWidthIn, FoundSheetLengthIn, ShapeClassification.Rectangular, false, notes), userId);
             }
 
@@ -150,7 +162,7 @@ public class DetailsModel(
                 Error = "The found sheet was recorded, but other program sheet sizes are still short. No holds were created.";
                 return Page();
             }
-            return await CreateReservationBatchAsync(id, refreshedPlan.ItemIds);
+            return await CreateReservationBatchAsync(id, refreshedPlan);
         }
         catch (InvalidOperationException ex)
         {
@@ -159,11 +171,6 @@ public class DetailsModel(
             return Page();
         }
     }
-
-    /// <summary>One hold per sheet, each pointing at the OpenNest nest by id with its name as a display snapshot.</summary>
-    public static IReadOnlyList<CreateReservationRequest> BuildHoldRequests(Guid nestId, string? nestName, IReadOnlyList<long> itemIds) =>
-        itemIds.Select(itemId => new CreateReservationRequest(itemId, null, null, null, null, null, null, null, null,
-            OpenNestNestId: nestId, NestName: nestName)).ToList();
 
     private async Task LoadAsync(Guid id)
     {
@@ -183,11 +190,9 @@ public class DetailsModel(
 
         SheetsUnavailable = sheets is null;
         Parts = sheets?.Parts ?? [];
-        ProgramSheetRequirements = (sheets?.Sheets ?? [])
-            .Where(sheet => sheet.Width > 0 && sheet.Length > 0 && sheet.Quantity > 0)
-            .GroupBy(sheet => new { sheet.Width, sheet.Length })
-            .Select(group => new ProgramSheetRequirement(group.Key.Width, group.Key.Length, group.Sum(sheet => sheet.Quantity)))
-            .OrderBy(requirement => requirement.WidthIn).ThenBy(requirement => requirement.LengthIn).ToList();
+        SheetUnits = sheets?.Units;
+        ProgramSheets = NestHoldPlanner.Slots(sheets);
+        ProgramSheetRequirements = NestHoldPlanner.Requirements(ProgramSheets);
 
         ProgramReservations = await db.MaterialReservations
             .Include(reservation => reservation.InventoryItem)!.ThenInclude(item => item!.InventoryLocation)
@@ -216,14 +221,33 @@ public class DetailsModel(
         MaterialSpecId ??= Mapping?.MaterialSpecId;
         MaterialGroupKey ??= MaterialGroups.SingleOrDefault(group => group.Thicknesses.Any(spec => spec.MaterialSpecId == MaterialSpecId))?.Key;
 
-        if (Mapping?.MaterialSpec is not null)
-        {
-            var spec = Mapping.MaterialSpec;
-            AvailableItems = await inventory.SearchAsync(new InventoryFilter(
-                spec.MaterialFamily, spec.Grade, spec.Finish, spec.ThicknessIn,
-                null, null, null, null, AvailableOnly: true));
-        }
+        // The exact mapping (rank 0) and the material + grade's acceptance rule name every catalog
+        // material the holds may come from; inventory of each is searched in rank order.
+        if (materialKey is null) return;
+        var resolved = await acceptance.ResolveAsync(Nest.Material!, Nest.MaterialGrade, Nest.Thickness, HttpContext.RequestAborted);
+        var ruleKey = OpenNestMaterialKey.ForRule(Nest.Material!, Nest.MaterialGrade);
+        HasAcceptanceRule = await db.OpenNestAcceptanceRules.AnyAsync(rule => rule.ExternalKey == ruleKey);
+        var specIds = resolved.Specs.Select(spec => spec.MaterialSpecId).ToList();
+        var specs = await db.MaterialSpecs.Where(spec => specIds.Contains(spec.MaterialSpecId)).ToDictionaryAsync(spec => spec.MaterialSpecId);
+        var ranked = resolved.Specs.Where(spec => specs.ContainsKey(spec.MaterialSpecId))
+            .Select(spec => (specs[spec.MaterialSpecId], spec.Rank)).ToList();
+        AcceptedSpecs = NestHoldPlanner.Label(ranked);
+        PreferredMaterialSpec = ranked.Count == 0 ? null : ranked[0].Item1;
+        if (AcceptedSpecs.Count == 0) return;
+
+        var rankById = AcceptedSpecs.ToDictionary(spec => spec.MaterialSpecId, spec => spec.Rank);
+        AvailableItems = (await inventory.SearchAsync(new InventoryFilter(
+                null, null, null, null, null, null, null, null, AvailableOnly: true, MaterialSpecIds: specIds)))
+            .OrderBy(item => rankById[item.MaterialSpecId]).ThenBy(item => item.LocationCode).ThenBy(item => item.PublicItemCode)
+            .ToList();
+        Plan = BuildReservationPlan();
     }
+
+    /// <summary>The accepted spec an item belongs to, for its rank and substitute label.</summary>
+    public NestAcceptedSpec? AcceptedSpecFor(InventoryItemSummary item) =>
+        AcceptedSpecs.FirstOrDefault(spec => spec.MaterialSpecId == item.MaterialSpecId);
+
+    public static string RankSource(int rank) => rank == 0 ? "Exact mapping" : $"Rule choice {rank}";
 
     // Null when OpenNest has no material or thickness to key a mapping on.
     private static string? MaterialKey(OpenNestRecord nest) =>
@@ -231,27 +255,7 @@ public class DetailsModel(
             ? null
             : OpenNestMaterialKey.For(nest.Material, nest.MaterialGrade, nest.Thickness);
 
-    private ReservationPlan BuildReservationPlan()
-    {
-        var itemIds = new List<long>();
-        var shortfalls = new List<ProgramSheetShortfall>();
-        foreach (var requirement in ProgramSheetRequirements)
-        {
-            var candidates = AvailableItems.Where(item => item.UsableWidthIn == requirement.WidthIn && item.UsableLengthIn == requirement.LengthIn)
-                .OrderBy(item => item.LocationCode).ThenBy(item => item.PublicItemCode).ToList();
-            var remaining = requirement.Quantity;
-            foreach (var item in candidates)
-            {
-                var take = Math.Min(remaining, decimal.ToInt32(item.AvailableQuantity));
-                itemIds.AddRange(Enumerable.Repeat(item.InventoryItemId, take));
-                remaining -= take;
-                if (remaining == 0) break;
-            }
-            if (remaining > 0)
-                shortfalls.Add(new ProgramSheetShortfall(requirement.WidthIn, requirement.LengthIn, remaining));
-        }
-        return new ReservationPlan(itemIds, shortfalls);
-    }
+    private ReservationPlan BuildReservationPlan() => NestHoldPlanner.Build(ProgramSheets, AvailableItems, AcceptedSpecs);
 
     private void SelectFirstShortfall()
     {
@@ -262,14 +266,15 @@ public class DetailsModel(
         FoundSheetQuantity = first.Quantity;
     }
 
-    private async Task<IActionResult> CreateReservationBatchAsync(Guid id, IReadOnlyList<long> itemIds)
+    private async Task<IActionResult> CreateReservationBatchAsync(Guid id, ReservationPlan plan)
     {
         try
         {
             var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
-            var requests = BuildHoldRequests(id, Nest!.Name, itemIds);
+            var requests = NestHoldPlanner.BuildHoldRequests(id, Nest!.Name, plan.Holds);
             var result = await reservations.CreateReservationBatchAsync(Guid.NewGuid(), requests, userId);
-            TempData["Message"] = $"Created {result.Count} proposed material hold(s) for nest {Nest!.Name}.";
+            var notices = plan.Notices.Count == 0 ? "" : " " + string.Join(" ", plan.Notices);
+            TempData["Message"] = $"Created {result.Count} proposed material hold(s) for nest {Nest!.Name}.{notices}";
             return RedirectToPage(new { id });
         }
         catch (InvalidOperationException ex)
@@ -283,5 +288,4 @@ public class DetailsModel(
 
 public record ProgramSheetRequirement(decimal WidthIn, decimal LengthIn, int Quantity);
 public record ProgramSheetShortfall(decimal WidthIn, decimal LengthIn, int Quantity);
-public record ReservationPlan(IReadOnlyList<long> ItemIds, IReadOnlyList<ProgramSheetShortfall> Shortfalls);
 public record CatalogMaterialGroup(string Key, string DisplayName, IReadOnlyList<MaterialSpec> Thicknesses);
