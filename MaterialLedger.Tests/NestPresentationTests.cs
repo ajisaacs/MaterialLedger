@@ -339,12 +339,14 @@ public sealed class NestPresentationTests
                 {"nestId":"{{NestId}}","revision":3,"units":"millimeters",
                  "sheets":[{"width":1219.2,"length":2438.4,"quantity":1}],"parts":[]}
                 """)
-            .Add($"api/nests/{NestId}", HttpStatusCode.OK, NestJson("toBeCut", grade: "HR"));
+            // A millimeter nest's header thickness is millimeters too: 6.35 mm is 1/4".
+            .Add($"api/nests/{NestId}", HttpStatusCode.OK, NestJson("toBeCut", grade: "HR", thickness: 6.35));
         var model = NewDetailsModel(db, handler);
 
         await model.OnGetAsync(NestId);
 
         Assert.Equal("millimeters", model.SheetUnits);
+        Assert.Equal(0.25m, model.ThicknessIn);
         Assert.Equal([new ProgramSheetRequirement(48, 96, 1)], model.ProgramSheetRequirements);
         Assert.Equal("PO-SHEET", Assert.Single(model.Plan.Holds).ItemCode);
     }
@@ -462,10 +464,10 @@ public sealed class NestPresentationTests
     private static MaterialLedgerDbContext CreateDb() => new(new DbContextOptionsBuilder<MaterialLedgerDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
-    private static string NestJson(string status, string material = "Steel", string grade = "A36") => $$"""
+    private static string NestJson(string status, string material = "Steel", string grade = "A36", double thickness = 0.25) => $$"""
         {"id":"{{NestId}}","revision":3,"deleted":false,"name":"N-1001","customer":"Acme",
          "dateCreated":"2026-10-01T08:30:00Z","dateModified":"2026-10-02T09:00:00Z",
-         "material":"{{material}}","materialGrade":"{{grade}}","thickness":0.25,"status":"{{status}}",
+         "material":"{{material}}","materialGrade":"{{grade}}","thickness":{{thickness.ToString(System.Globalization.CultureInfo.InvariantCulture)}},"status":"{{status}}",
          "plateCount":3,"partCount":10,"comments":null,"madeBy":"aj","fileSize":1,"savedAt":"2026-10-02T09:00:00Z"}
         """;
 

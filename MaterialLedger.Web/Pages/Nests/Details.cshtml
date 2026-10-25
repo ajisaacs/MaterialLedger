@@ -81,13 +81,13 @@ else
                     <dl class="detail-grid">
                         <dt>Material</dt><dd>@Model.Nest.Material</dd>
                         <dt>Grade</dt><dd>@Model.Nest.MaterialGrade</dd>
-                        <dt>Thickness</dt><dd>@Model.Nest.Thickness.ToString("0.####") in</dd>
+                        <dt>Thickness</dt><dd>@Model.ThicknessIn.ToString("0.####") in</dd>
                     </dl>
                     <div class="nest-acceptance" aria-label="Accepted catalog materials">
                         <span>Accepted by</span>
                         @if (Model.AcceptedSpecs.Count > 0)
                         {
-                            <strong>@(Model.Mapping?.MaterialSpec is not null && Model.HasAcceptanceRule ? "Exact mapping, then acceptance rule" : Model.HasAcceptanceRule ? $"Acceptance rule for {IndexModel.MaterialText(Model.Nest)}" : "Exact mapping")</strong>
+                            <strong>@(Model.Mapping?.MaterialSpec is not null && Model.HasAcceptanceRule ? "Exact mapping, then acceptance rule" : Model.HasAcceptanceRule ? $"Acceptance rule for {IndexModel.MaterialText(Model.Nest, Model.ThicknessIn)}" : "Exact mapping")</strong>
                             <ol class="nest-acceptance-list">
                                 @foreach (var spec in Model.AcceptedSpecs)
                                 {
@@ -97,7 +97,7 @@ else
                         }
                         else if (Model.HasAcceptanceRule)
                         {
-                            <strong class="nest-mapping-unset">The acceptance rule has no active catalog material at @Model.Nest.Thickness.ToString("0.####") in</strong>
+                            <strong class="nest-mapping-unset">The acceptance rule has no active catalog material at @Model.ThicknessIn.ToString("0.####") in</strong>
                         }
                         else
                         {
@@ -239,7 +239,7 @@ else
             <dialog id="nest-material-mapping-dialog" class="sheet-entry-dialog nest-material-mapping-dialog" aria-labelledby="nest-material-mapping-title">
                 <div class="dialog-heading">
                     <div>
-                        <p class="eyebrow">OpenNest material @IndexModel.MaterialText(Model.Nest)</p>
+                        <p class="eyebrow">OpenNest material @IndexModel.MaterialText(Model.Nest, Model.ThicknessIn)</p>
                         <h2 id="nest-material-mapping-title">Map catalog material</h2>
                         <p>Choose the Material Ledger catalog material equivalent used for this OpenNest material, grade and thickness.</p>
                     </div>

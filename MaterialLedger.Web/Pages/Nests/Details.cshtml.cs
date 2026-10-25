@@ -52,6 +52,13 @@ public class DetailsModel(
     public IReadOnlyList<InventoryItemSummary> AvailableItems { get; private set; } = [];
     // The nest's units as OpenNest reported them; sheet sizes here are always converted to inches.
     public string? SheetUnits { get; private set; }
+
+    /// <summary>
+    /// The nest's thickness in inches. OpenNest's header thickness is in the nest's own units,
+    /// which only <c>/sheets</c> reports, so a millimeter nest converts here before any
+    /// mapping key, acceptance rule or display uses it.
+    /// </summary>
+    public decimal ThicknessIn { get; private set; }
     public IReadOnlyList<NestSheetSlot> ProgramSheets { get; private set; } = [];
     public IReadOnlyList<ProgramSheetRequirement> ProgramSheetRequirements { get; private set; } = [];
     public ReservationPlan Plan { get; private set; } = new([], [], []);
@@ -70,14 +77,13 @@ public class DetailsModel(
     public async Task<IActionResult> OnPostMapAsync(Guid id)
     {
         if (!User.IsInRole("Programmer") && !User.IsInRole("Manager")) return Forbid();
-        try { Nest = await openNest.GetNestAsync(id, HttpContext.RequestAborted); }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { Error = UnreachableError; return Page(); }
-        if (Nest is null) return NotFound();
+        await LoadAsync(id);
+        if (Nest is null) return Error is not null ? Page() : NotFound();
 
         try
         {
             var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
-            await mappings.MapAsync(CorrelationId, new MapOpenNestMaterialRequest(Nest.Material ?? "", Nest.MaterialGrade ?? "", Nest.Thickness, MaterialSpecId ?? 0), userId);
+            await mappings.MapAsync(CorrelationId, new MapOpenNestMaterialRequest(Nest.Material ?? "", Nest.MaterialGrade ?? "", ThicknessIn, MaterialSpecId ?? 0), userId);
             return RedirectToPage(new { id });
         }
         catch (InvalidOperationException ex)
@@ -191,6 +197,7 @@ public class DetailsModel(
         SheetsUnavailable = sheets is null;
         Parts = sheets?.Parts ?? [];
         SheetUnits = sheets?.Units;
+        ThicknessIn = ToInches(Nest.Thickness, SheetUnits);
         ProgramSheets = NestHoldPlanner.Slots(sheets);
         ProgramSheetRequirements = NestHoldPlanner.Requirements(ProgramSheets);
 
@@ -213,7 +220,7 @@ public class DetailsModel(
                 string.Join(" ", new[] { group.Key.MaterialFamily, group.Key.Grade, group.Key.Finish }.Where(value => !string.IsNullOrWhiteSpace(value))),
                 group.OrderBy(spec => spec.ThicknessIn).ToList()))
             .ToList();
-        var materialKey = MaterialKey(Nest);
+        var materialKey = MaterialKey(Nest, ThicknessIn);
         Mapping = materialKey is null ? null : await db.MaterialSpecExternalMappings
             .Include(x => x.MaterialSpec)
             .Where(x => x.ExternalSystem == "OpenNest" && x.ExternalKey == materialKey && x.Status == ExternalMappingStatus.Approved)
@@ -224,7 +231,7 @@ public class DetailsModel(
         // The exact mapping (rank 0) and the material + grade's acceptance rule name every catalog
         // material the holds may come from; inventory of each is searched in rank order.
         if (materialKey is null) return;
-        var resolved = await acceptance.ResolveAsync(Nest.Material!, Nest.MaterialGrade, Nest.Thickness, HttpContext.RequestAborted);
+        var resolved = await acceptance.ResolveAsync(Nest.Material!, Nest.MaterialGrade, ThicknessIn, HttpContext.RequestAborted);
         var ruleKey = OpenNestMaterialKey.ForRule(Nest.Material!, Nest.MaterialGrade);
         HasAcceptanceRule = await db.OpenNestAcceptanceRules.AnyAsync(rule => rule.ExternalKey == ruleKey);
         var specIds = resolved.Specs.Select(spec => spec.MaterialSpecId).ToList();
@@ -250,10 +257,16 @@ public class DetailsModel(
     public static string RankSource(int rank) => rank == 0 ? "Exact mapping" : $"Rule choice {rank}";
 
     // Null when OpenNest has no material or thickness to key a mapping on.
-    private static string? MaterialKey(OpenNestRecord nest) =>
-        string.IsNullOrWhiteSpace(nest.Material) || nest.Thickness <= 0
+    private static string? MaterialKey(OpenNestRecord nest, decimal thicknessIn) =>
+        string.IsNullOrWhiteSpace(nest.Material) || thicknessIn <= 0
             ? null
-            : OpenNestMaterialKey.For(nest.Material, nest.MaterialGrade, nest.Thickness);
+            : OpenNestMaterialKey.For(nest.Material, nest.MaterialGrade, thicknessIn);
+
+    // Without /sheets the units are unknown; OpenNest reads unknown units as inches.
+    public static decimal ToInches(decimal thickness, string? units) =>
+        string.Equals(units, "millimeters", StringComparison.Ordinal)
+            ? Math.Round(thickness / 25.4m, 4, MidpointRounding.AwayFromZero)
+            : thickness;
 
     private ReservationPlan BuildReservationPlan() => NestHoldPlanner.Build(ProgramSheets, AvailableItems, AcceptedSpecs);
 
