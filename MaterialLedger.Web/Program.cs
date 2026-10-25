@@ -49,12 +49,14 @@ builder.Services.AddScoped(sp => new MaterialLedger.Data.Inventory.NestingStockQ
     sp.GetRequiredService<MaterialLedger.Data.MaterialLedgerDbContext>(),
     builder.Configuration.GetValue("ReservationFreshnessThresholdDays", 90)));
 builder.Services.AddScoped<MaterialLedger.Data.Reservations.NestHoldQueryService>();
+builder.Services.AddScoped<MaterialLedger.Data.Reservations.NestOpenHoldQueryService>();
 builder.Services.AddScoped<WorkQueueQueryService>();
 builder.Services.AddHttpClient<OpenNestClient>(client =>
 {
     client.BaseAddress = new Uri(builder.Configuration["OpenNest:BaseUrl"] ?? "http://barge.lan:8091/");
     client.Timeout = TimeSpan.FromSeconds(15);
 });
+builder.Services.AddScoped<OpenNestCutNestService>();
 builder.Services.AddScoped(sp => new MaterialLedger.Data.Reservations.ReservationService(
     sp.GetRequiredService<MaterialLedger.Data.MaterialLedgerDbContext>(),
     sp.GetRequiredService<MaterialLedger.Data.Idempotency.OperationLogGuard>(),

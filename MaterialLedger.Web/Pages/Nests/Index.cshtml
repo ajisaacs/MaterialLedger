@@ -1,5 +1,7 @@
 @page
 @model MaterialLedger.Web.Pages.Nests.IndexModel
+@using MaterialLedger.Web.Services
+@using MaterialLedger.Web.Shared
 @{ Layout = "Shared/_Layout"; ViewData["Title"] = "Nests"; }
 
 <header class="page-heading">
@@ -13,6 +15,7 @@
         <select asp-for="Status">
             <option value="">All statuses</option>
             @foreach (var status in IndexModel.StatusOptions) { <option value="@status.Value">@status.Label</option> }
+            <option value="@IndexModel.CutHoldsOpenFilter">@IndexModel.CutHoldsOpenLabel</option>
         </select>
     </label>
     <label>Search <input asp-for="Search" type="search" placeholder="Name, customer, material, comments" /></label>
@@ -22,14 +25,25 @@
 @if (Model.Error is not null) { <p class="form-error" role="alert">@Model.Error</p> }
 else
 {
-    <p role="status">@Model.Nests.Count nest(s) found@(Model.Nests.Count == 100 ? ", showing the newest 100" : "").</p>
+    @if (Model.CutHoldsOpen)
+    {
+        <p role="status">@Model.Nests.Count cut nest(s) with open holds@(Model.Truncated ? $", checking only the newest {OpenNestCutNestService.PageSize * OpenNestCutNestService.MaxPages} cut nests" : "").</p>
+        <p class="form-hint">OpenNest marks these nests Has Been Cut, but Material Ledger still has open holds for them. Open a nest to close out its holds.</p>
+    }
+    else
+    {
+        <p role="status">@Model.Nests.Count nest(s) found@(Model.Nests.Count == 100 ? ", showing the newest 100" : "").</p>
+    }
     <table class="desktop-table">
-        <thead><tr><th>Nest</th><th>Status</th><th>Customer</th><th>Material</th><th>Created</th><th></th></tr></thead>
+        <thead><tr><th>Nest</th><th>Status</th><th>Holds</th><th>Customer</th><th>Material</th><th>Created</th><th></th></tr></thead>
         <tbody>
         @foreach (var nest in Model.Nests)
         {
+            var holds = Model.OpenHoldCount(nest);
             <tr>
-                <td>@nest.Name</td><td>@IndexModel.StatusLabel(nest.Status)</td><td>@nest.Customer</td>
+                <td>@nest.Name</td><td>@IndexModel.StatusLabel(nest.Status)</td>
+                <td><span class="@NestHoldFlagDisplay.OpenHoldBadgeCss(holds)">@NestHoldFlagDisplay.OpenHoldBadge(holds)</span></td>
+                <td>@nest.Customer</td>
                 <td>@IndexModel.MaterialText(nest)</td><td>@nest.DateCreated.ToString("yyyy-MM-dd")</td>
                 <td><a asp-page="Details" asp-route-id="@nest.Id">View nest</a></td>
             </tr>
@@ -39,12 +53,14 @@ else
     <div class="mobile-card-grid mobile-card" aria-label="Nests">
     @foreach (var nest in Model.Nests)
     {
+        var holds = Model.OpenHoldCount(nest);
         <article class="nest-card">
             <div class="nest-card-header">
                 <strong class="nest-card-name">@nest.Name</strong>
                 <span class="nest-card-status">@IndexModel.StatusLabel(nest.Status)</span>
             </div>
             <dl class="nest-card-body">
+                <dt>Holds</dt><dd><span class="@NestHoldFlagDisplay.OpenHoldBadgeCss(holds)">@NestHoldFlagDisplay.OpenHoldBadge(holds)</span></dd>
                 <dt>Customer</dt><dd>@nest.Customer</dd>
                 <dt>Material</dt><dd>@IndexModel.MaterialText(nest)</dd>
                 <dt>Created</dt><dd>@nest.DateCreated.ToString("yyyy-MM-dd")</dd>

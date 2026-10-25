@@ -51,7 +51,8 @@ public class QuickSheetEntryIntegrationTests : IClassFixture<SqlServerTestDataba
     private static IndexModel NewModel(MaterialLedgerDbContext db, int userId) => new(
         new WorkQueueQueryService(db, new InventoryQueryService(db, freshnessThresholdDays: 90)),
         db,
-        new OpeningBalanceService(db, new OperationLogGuard(db)))
+        new OpeningBalanceService(db, new OperationLogGuard(db)),
+        new OpenNestCutNestService(new OpenNestClient(new HttpClient { BaseAddress = new Uri("http://opennest.test/") })))
     {
         PageContext = new PageContext
         {

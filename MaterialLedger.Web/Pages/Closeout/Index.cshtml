@@ -7,6 +7,10 @@
 <p class="eyebrow">Cutting work queue</p>
 <h1>Record cut result</h1>
 <p>Record the physical result after cutting so material availability stays accurate.</p>
+@if (Model.NestCut.Unavailable)
+{
+    <p class="nest-status-notice" role="status">@NestHoldFlagDisplay.StatusUnavailableNotice</p>
+}
 @if (Model.Reservations.Count == 0)
 {
     <p class="empty-state">No cut results are waiting to be recorded.</p>
@@ -21,7 +25,7 @@ else
         <tr>
             <td>@r.InventoryItem?.PublicItemCode<br /><small>@r.InventoryItem?.MaterialSpec?.DisplayName<br />@Model.UsableSize(r)</small></td>
             <td>@r.InventoryItem?.InventoryLocation?.LocationCode</td>
-            <td>@Model.WorkReference(r)</td>
+            <td>@Model.WorkReference(r)@if (Model.NestCut.IsCut(r.OpenNestNestId)) { <partial name="_NestCutMarker" /> }</td>
             <td>@r.Equipment</td>
             <td>@ReservationWorkflowDisplay.For(r.Status).Label</td>
             <td class="queue-action">
@@ -45,7 +49,7 @@ else
         <dl class="closeout-card-body">
             <dt>Usable size</dt><dd>@Model.UsableSize(r)</dd>
             <dt>Location</dt><dd>@r.InventoryItem?.InventoryLocation?.LocationCode</dd>
-            <dt>Work</dt><dd>@Model.WorkReference(r)</dd>
+            <dt>Work</dt><dd>@Model.WorkReference(r)@if (Model.NestCut.IsCut(r.OpenNestNestId)) { <partial name="_NestCutMarker" /> }</dd>
             <dt>Equipment</dt><dd>@r.Equipment</dd>
         </dl>
         <div class="closeout-card-action">

@@ -1,0 +1,33 @@
+/* Open-hold count badges (nest list) and the "Nest cut" marker (closeout queue, workboard). */
+.hold-count-badge {
+  background: #eef2f3;
+  border: 1px solid currentColor;
+  color: var(--muted);
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 0.18rem 0.42rem;
+  white-space: nowrap;
+}
+.hold-count-badge-open {
+  background: #fff4e5;
+  color: var(--amber);
+}
+.nest-cut-marker {
+  background: #fdecea;
+  border: 1px solid currentColor;
+  color: var(--red);
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  margin-left: 0.35rem;
+  padding: 0.12rem 0.38rem;
+  white-space: nowrap;
+}
+.nest-status-notice {
+  color: var(--muted);
+  font-size: 0.86rem;
+  margin: 0 0 0.8rem;
+}

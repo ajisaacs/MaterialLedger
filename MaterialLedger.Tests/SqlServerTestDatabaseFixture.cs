@@ -7,7 +7,9 @@ namespace MaterialLedger.Tests;
 
 public class SqlServerTestDatabaseFixture : IAsyncLifetime
 {
-    private const string TestDatabaseName = "MaterialLedgerTest";
+    // MATERIALLEDGER_TEST_DATABASE lets parallel worktrees each provision their own throwaway database.
+    private static readonly string TestDatabaseName =
+        Environment.GetEnvironmentVariable("MATERIALLEDGER_TEST_DATABASE") is { Length: > 0 } name ? name : "MaterialLedgerTest";
     private string _adminConnectionString = string.Empty;
 
     public MaterialLedgerDbContext CreateContext()

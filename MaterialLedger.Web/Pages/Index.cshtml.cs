@@ -15,7 +15,8 @@ namespace MaterialLedger.Web.Pages;
 public class IndexModel(
     WorkQueueQueryService workQueue,
     MaterialLedgerDbContext db,
-    OpeningBalanceService openingBalance) : PageModel
+    OpeningBalanceService openingBalance,
+    OpenNestCutNestService cutNests) : PageModel
 {
     public WorkQueueSummary Summary { get; private set; } = new()
     {
@@ -27,6 +28,8 @@ public class IndexModel(
         RecentWork = []
     };
 
+    public OpenNestCutLookup NestCut { get; private set; } = OpenNestCutLookup.None;
+
     [BindProperty] public NewSheetInput NewSheet { get; set; } = new();
     public List<InventoryLocation> MaterialLocations { get; private set; } = [];
     public List<MaterialSpec> AvailableSpecs { get; private set; } = [];
@@ -34,8 +37,14 @@ public class IndexModel(
     public async Task OnGetAsync()
     {
         Summary = await workQueue.GetAsync();
+        // Only open holds on screen; a closed hold on a cut nest needs nothing.
+        NestCut = await cutNests.FindCutAmongAsync(
+            Summary.RecentWork.Where(x => x.IsOpenHold && x.OpenNestNestId is not null).Select(x => x.OpenNestNestId!.Value),
+            HttpContext?.RequestAborted ?? default);
         await LoadNewSheetOptionsAsync();
     }
+
+    public bool ShowNestCut(WorkQueueItem work) => work.IsOpenHold && NestCut.IsCut(work.OpenNestNestId);
 
     public async Task<IActionResult> OnPostAddSheetAsync()
     {

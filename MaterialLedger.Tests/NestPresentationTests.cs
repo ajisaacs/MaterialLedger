@@ -62,7 +62,7 @@ public sealed class NestPresentationTests
     public async Task Nest_browser_defaults_to_to_be_cut_newest_first_limited_to_100()
     {
         var handler = new RoutingHandler().Add("api/nests/query", HttpStatusCode.OK, $$"""{"items":[{{NestJson("toBeCut")}}],"total":1,"offset":0,"limit":100}""");
-        var model = new IndexModel(CreateClient(handler));
+        var model = NewIndexModel(CreateClient(handler));
 
         await model.OnGetAsync();
 
@@ -76,7 +76,9 @@ public sealed class NestPresentationTests
     public async Task Nest_browser_all_statuses_sends_only_the_search()
     {
         var handler = new RoutingHandler().Add("api/nests/query", HttpStatusCode.OK, """{"items":[],"total":0,"offset":0,"limit":100}""");
-        var model = new IndexModel(CreateClient(handler)) { Status = null, Search = "acme" };
+        var model = NewIndexModel(CreateClient(handler));
+        model.Status = null;
+        model.Search = "acme";
 
         await model.OnGetAsync();
 
@@ -86,7 +88,7 @@ public sealed class NestPresentationTests
     [Fact]
     public async Task Nest_browser_reports_when_OpenNest_cannot_be_reached()
     {
-        var model = new IndexModel(CreateClient(new RoutingHandler().Add("api/nests/query", HttpStatusCode.InternalServerError, "")));
+        var model = NewIndexModel(CreateClient(new RoutingHandler().Add("api/nests/query", HttpStatusCode.InternalServerError, "")));
 
         await model.OnGetAsync();
 
@@ -453,6 +455,9 @@ public sealed class NestPresentationTests
             },
         };
     }
+
+    private static IndexModel NewIndexModel(OpenNestClient client) =>
+        new(client, new OpenNestCutNestService(client), new NestOpenHoldQueryService(CreateDb()));
 
     private static MaterialLedgerDbContext CreateDb() => new(new DbContextOptionsBuilder<MaterialLedgerDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);

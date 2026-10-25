@@ -1,6 +1,7 @@
 using MaterialLedger.Data;
 using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
+using MaterialLedger.Data.Reservations;
 using MaterialLedger.Web.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,7 +16,9 @@ public sealed record WorkQueueItem(
     string WorkReference,
     string Equipment,
     string WorkflowLabel,
-    DateTime TimestampUtc);
+    DateTime TimestampUtc,
+    Guid? OpenNestNestId,
+    bool IsOpenHold);
 
 public sealed class WorkQueueSummary
 {
@@ -77,6 +80,7 @@ public sealed class WorkQueueQueryService(MaterialLedgerDbContext db, InventoryQ
                 row.Reservation.DrawingId,
                 row.Reservation.DrawingRevision,
                 row.Reservation.NestName,
+                row.Reservation.OpenNestNestId,
                 row.Reservation.Equipment,
                 row.Reservation.Status,
                 row.Reservation.CreatedAtUtc,
@@ -110,7 +114,9 @@ public sealed class WorkQueueQueryService(MaterialLedgerDbContext db, InventoryQ
             WorkReference(reservation.ShopOpsJobId, reservation.DrawingId, reservation.DrawingRevision, reservation.NestName),
             reservation.Equipment?.ToString() ?? "Equipment not assigned",
             workflow.Label,
-            reservation.TimestampUtc);
+            reservation.TimestampUtc,
+            reservation.OpenNestNestId,
+            NestOpenHoldQueryService.IsOpen(reservation.Status));
     }
 
     private static string WorkReference(string? shopOpsJobId, string? drawingId, string? drawingRevision, string? nestName)
@@ -123,6 +129,6 @@ public sealed class WorkQueueQueryService(MaterialLedgerDbContext db, InventoryQ
 
     private sealed record ReservationProjection(long MaterialReservationId, long InventoryItemId, string PublicItemCode, string? MaterialDisplayName,
         string? LocationCode, string? ShopOpsJobId, string? DrawingId, string? DrawingRevision,
-        string? NestName, ReservationEquipment? Equipment, ReservationStatus Status, DateTime CreatedAtUtc, DateTime TimestampUtc);
+        string? NestName, Guid? OpenNestNestId, ReservationEquipment? Equipment, ReservationStatus Status, DateTime CreatedAtUtc, DateTime TimestampUtc);
 
 }
