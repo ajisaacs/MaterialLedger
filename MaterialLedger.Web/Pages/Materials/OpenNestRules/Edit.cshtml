@@ -1,0 +1,108 @@
+@page
+@model MaterialLedger.Web.Pages.Materials.OpenNestRules.EditModel
+@using MaterialLedger.Web.Pages.Materials.OpenNestRules
+@{ Layout = "Shared/_Layout"; ViewData["Title"] = Model.IsNew ? "Add OpenNest rule" : "Edit OpenNest rule"; }
+
+<section class="control-header">
+    <div>
+        <p class="eyebrow"><a asp-page="Index">OpenNest material rules</a></p>
+        <h1>@(Model.IsNew ? "Add OpenNest rule" : $"Edit {OpenNestRuleDisplay.Name(Model.Material ?? "", Model.Grade ?? "")}")</h1>
+        <p>List the catalog materials an OpenNest material may be cut from, best first. At a nest's thickness each row picks the matching catalog size, within 0.001 in.</p>
+    </div>
+</section>
+
+@if (Model.Error is not null)
+{
+    <p class="form-error" role="alert">@Model.Error
+        @if (Model.ExistingRuleId is { } existingId) { <a asp-page="Edit" asp-route-id="@existingId">Edit the existing rule</a> }
+    </p>
+}
+
+<form method="post" asp-page-handler="Save" class="opennest-rule-form">
+    @Html.AntiForgeryToken()
+    @* Enter in any field saves, rather than pressing the first row's move button. *@
+    <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Save rule</button>
+    <input type="hidden" asp-for="Id" />
+    <input type="hidden" asp-for="CorrelationId" />
+
+    <section class="opening-balance-section" aria-labelledby="opennest-name-title">
+        <div class="opening-balance-section-heading">
+            <div><p class="eyebrow">Step 1</p><h2 id="opennest-name-title">OpenNest material</h2></div>
+            <span>@(Model.IsNew ? "Required" : "Fixed for an existing rule")</span>
+        </div>
+        <div class="opening-balance-grid">
+            <label>Material <input asp-for="Material" id="opennest-material" maxlength="100" required readonly="@(!Model.IsNew)" placeholder="e.g. Steel" /></label>
+            <label>Grade <input asp-for="Grade" id="opennest-grade" maxlength="100" readonly="@(!Model.IsNew)" placeholder="e.g. HR, HR P&amp;O, CR" /></label>
+        </div>
+        <p class="opennest-key-hint">Matched ignoring case and extra spaces. Rule key: <code id="opennest-key">@(string.IsNullOrWhiteSpace(Model.Material) ? "—" : MaterialLedger.Data.Materials.OpenNestMaterialKey.ForRule(Model.Material, Model.Grade))</code></p>
+    </section>
+
+    <section class="opening-balance-section" aria-labelledby="opennest-entries-title">
+        <div class="opening-balance-section-heading">
+            <div><p class="eyebrow">Step 2</p><h2 id="opennest-entries-title">Accepted catalog materials</h2></div>
+            <span>Rank 1 is preferred</span>
+        </div>
+        <table class="opennest-entry-table">
+            <thead><tr><th scope="col">Rank</th><th scope="col">Family</th><th scope="col">Grade · finish</th><th scope="col">Min thickness (in)</th><th scope="col">Max thickness (in)</th><th scope="col"><span class="visually-hidden">Order</span></th></tr></thead>
+            <tbody>
+            @for (var i = 0; i < Model.Entries.Count; i++)
+            {
+                <tr class="opennest-entry-row">
+                    <td><span class="opennest-rank">@(i + 1)</span></td>
+                    <td>
+                        <label class="visually-hidden" for="entry-family-@i">Family for rank @(i + 1)</label>
+                        <select id="entry-family-@i" class="opennest-entry-family">
+                            <option value="">Choose family</option>
+                            @foreach (var family in Model.Families)
+                            {
+                                <option value="@family" selected="@(family == Model.Entries[i].MaterialFamily)">@family</option>
+                            }
+                        </select>
+                    </td>
+                    <td>
+                        <label class="visually-hidden" for="entry-grade-@i">Grade and finish for rank @(i + 1)</label>
+                        <select asp-for="Entries[i].CatalogKey" id="entry-grade-@i" class="opennest-entry-grade" required>
+                            <option value="">Choose grade · finish</option>
+                            @foreach (var option in Model.Catalog)
+                            {
+                                <option value="@option.CatalogKey" data-family="@option.MaterialFamily">@(option.Grade ?? "—") · @(option.Finish ?? "—")@(option.Sizes == 0 ? " (not in the active catalog)" : $" ({OpenNestRuleDisplay.Inches(option.MinThicknessIn)}–{OpenNestRuleDisplay.Inches(option.MaxThicknessIn)} in, {option.Sizes} sizes)")</option>
+                            }
+                        </select>
+                    </td>
+                    <td><input asp-for="Entries[i].MinThicknessIn" type="number" step="0.0001" min="0.0001" aria-label="Minimum thickness for rank @(i + 1)" placeholder="Any" /></td>
+                    <td><input asp-for="Entries[i].MaxThicknessIn" type="number" step="0.0001" min="0.0001" aria-label="Maximum thickness for rank @(i + 1)" placeholder="Any" /></td>
+                    <td class="opennest-entry-actions">
+                        <button type="submit" class="button-secondary" asp-page-handler="MoveUp" name="index" value="@i" formnovalidate disabled="@(i == 0)" aria-label="Move rank @(i + 1) up">↑</button>
+                        <button type="submit" class="button-secondary" asp-page-handler="MoveDown" name="index" value="@i" formnovalidate disabled="@(i == Model.Entries.Count - 1)" aria-label="Move rank @(i + 1) down">↓</button>
+                        <button type="submit" class="button-secondary" asp-page-handler="Remove" name="index" value="@i" formnovalidate aria-label="Remove rank @(i + 1)">Remove</button>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        <button type="submit" class="button-secondary" asp-page-handler="Add" formnovalidate>Add catalog material</button>
+        <p class="opennest-key-hint">Leave a thickness blank for no limit. Limits are inclusive, so a gauge grade can stop at 0.1345 in and a plate grade start at 0.1875 in.</p>
+    </section>
+
+    <div class="dialog-actions">
+        <button type="submit">Save rule</button>
+        <a class="button button-secondary" asp-page="@(Model.IsNew ? "Index" : "Details")" asp-route-id="@Model.Id">Cancel</a>
+    </div>
+</form>
+
+<script src="~/js/dependent-select.js" asp-append-version="true"></script>
+<script>
+    document.querySelectorAll('.opennest-entry-row').forEach(row =>
+        initDependentSelect(row.querySelector('.opennest-entry-family'), row.querySelector('.opennest-entry-grade'), 'family'));
+
+    (() => {
+        const material = document.getElementById('opennest-material');
+        const grade = document.getElementById('opennest-grade');
+        const key = document.getElementById('opennest-key');
+        // Mirrors OpenNestMaterialKey.ForRule: trimmed, whitespace collapsed, lower-cased.
+        const normalize = value => value.trim().replace(/\s+/g, ' ').toLowerCase();
+        const update = () => key.textContent = normalize(material.value) ? `${normalize(material.value)}|${normalize(grade.value)}` : '—';
+        material.addEventListener('input', update);
+        grade.addEventListener('input', update);
+    })();
+</script>

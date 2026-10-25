@@ -1,0 +1,137 @@
+.opennest-rules,
+.opennest-overrides,
+.opennest-preview {
+  margin-top: 2.1rem;
+}
+.opennest-rule-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+}
+.opennest-rule-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1rem;
+}
+.opennest-rule-card header {
+  align-items: start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+.opennest-rule-card h3 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+.opennest-rule-card header small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: right;
+}
+.opennest-rule-card footer {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: auto;
+}
+.opennest-rule-card footer .button,
+.opennest-rule-card footer button {
+  font-size: 0.78rem;
+  margin: 0;
+  padding: 0.48rem 0.65rem;
+}
+.opennest-rule-card footer form {
+  margin: 0;
+}
+.opennest-delete {
+  border-color: var(--red);
+  color: var(--red);
+}
+.opennest-rule-entries {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.opennest-rule-entries li {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: 1.8rem minmax(0, 1fr) auto;
+  padding: 0.5rem 0.6rem;
+}
+.opennest-rule-entries li:last-child {
+  border-bottom: 0;
+}
+.opennest-rank {
+  background: #e6edef;
+  color: #42535b;
+  display: inline-block;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  min-width: 1.6rem;
+  padding: 0.15rem 0.35rem;
+  text-align: center;
+}
+.opennest-range,
+.opennest-number {
+  color: var(--muted);
+  font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.opennest-preview-form {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+.opennest-preview-form label {
+  min-width: 14rem;
+}
+.opennest-preview-summary {
+  margin: 1rem 0 0;
+}
+.opennest-preview-empty td {
+  color: var(--muted);
+}
+.opennest-spec-list {
+  margin: 0;
+  padding-left: 1rem;
+}
+.opennest-key-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0.6rem 0 0;
+}
+.opennest-entry-table select,
+.opennest-entry-table input {
+  min-width: 0;
+  width: 100%;
+}
+.opennest-entry-actions {
+  white-space: nowrap;
+}
+.opennest-entry-actions button {
+  font-size: 0.78rem;
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+}
+@media (max-width: 720px) {
+  .opennest-rule-grid {
+    grid-template-columns: 1fr;
+  }
+  .opennest-rule-entries li {
+    grid-template-columns: 1.8rem minmax(0, 1fr);
+  }
+  .opennest-rule-entries .opennest-range {
+    grid-column: 2;
+  }
+}

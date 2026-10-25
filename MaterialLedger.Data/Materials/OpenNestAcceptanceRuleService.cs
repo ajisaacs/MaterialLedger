@@ -37,6 +37,7 @@ public sealed record OpenNestAcceptance(bool Mapped, IReadOnlyList<OpenNestAccep
 public sealed class OpenNestAcceptanceRuleService(MaterialLedgerDbContext db, OperationLogGuard operationLog)
 {
     private const string ProcedureName = "SaveOpenNestAcceptanceRule";
+    private const string DeleteProcedureName = "DeleteOpenNestAcceptanceRule";
 
     public async Task<OpenNestAcceptance> ResolveAsync(string material, string? grade, decimal thicknessIn,
         CancellationToken cancellationToken = default)
@@ -130,6 +131,33 @@ public sealed class OpenNestAcceptanceRuleService(MaterialLedgerDbContext db, Op
         rule.UpdatedBy = updatedBy;
         operationLog.Record(correlationId, ProcedureName, payloadHash,
             JsonSerializer.Serialize(new { ExternalKey = externalKey, Entries = request.Entries.Count }), updatedBy);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    /// <summary>
+    /// Deletes a rule and its entries. Exact mappings for the same material are left alone, so a
+    /// mapped thickness still resolves at rank 0.
+    /// </summary>
+    public async Task DeleteAsync(Guid correlationId, long openNestAcceptanceRuleId, int deletedBy)
+    {
+        var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(new { OpenNestAcceptanceRuleId = openNestAcceptanceRuleId }))));
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var outcome = await operationLog.CheckAsync(correlationId, DeleteProcedureName, payloadHash, deletedBy);
+        if (outcome.Kind == OperationLogOutcomeKind.Replay)
+        {
+            await transaction.CommitAsync();
+            return;
+        }
+
+        var rule = await db.OpenNestAcceptanceRules.Include(x => x.Entries)
+            .SingleOrDefaultAsync(x => x.OpenNestAcceptanceRuleId == openNestAcceptanceRuleId)
+            ?? throw new InvalidOperationException("That acceptance rule no longer exists.");
+        db.OpenNestAcceptanceEntries.RemoveRange(rule.Entries);
+        db.OpenNestAcceptanceRules.Remove(rule);
+        operationLog.Record(correlationId, DeleteProcedureName, payloadHash,
+            JsonSerializer.Serialize(new { rule.ExternalKey, Entries = rule.Entries.Count }), deletedBy);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
     }

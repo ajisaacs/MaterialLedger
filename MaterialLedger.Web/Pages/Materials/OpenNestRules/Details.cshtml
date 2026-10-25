@@ -1,0 +1,122 @@
+@page
+@model MaterialLedger.Web.Pages.Materials.OpenNestRules.DetailsModel
+@using MaterialLedger.Web.Pages.Materials.OpenNestRules
+@{ var name = OpenNestRuleDisplay.Name(Model.Material, Model.Grade); Layout = "Shared/_Layout"; ViewData["Title"] = $"OpenNest rule — {name}"; }
+
+<section class="control-header">
+    <div>
+        <p class="eyebrow"><a asp-page="Index">OpenNest material rules</a></p>
+        <h1>@name</h1>
+        <p>Updated @Model.Rule!.UpdatedAtUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt")@(Model.Rule.UpdatedByUser is null ? "" : $" by {Model.Rule.UpdatedByUser.DisplayName}").</p>
+    </div>
+    @if (Model.CanEdit)
+    {
+        <div class="control-header-actions">
+            <a class="button button-secondary" asp-page="Edit" asp-route-id="@Model.Rule.OpenNestAcceptanceRuleId">Edit rule</a>
+        </div>
+    }
+</section>
+
+<section class="opennest-preview" aria-labelledby="preview-title">
+    <div class="material-catalog-heading">
+        <div>
+            <h2 id="preview-title">Preview a thickness</h2>
+            <p>Shows the catalog materials OpenNest is offered for this material at a thickness, in rank order, the same way the stock lookup resolves them.</p>
+        </div>
+    </div>
+    <form method="get" class="opennest-preview-form">
+        <input type="hidden" name="id" value="@Model.Rule.OpenNestAcceptanceRuleId" />
+        <label>Thickness
+            <input asp-for="Thickness" list="opennest-gauges" placeholder="0.0598, 3/16 or 16ga" autocomplete="off" required />
+        </label>
+        <datalist id="opennest-gauges">
+        @foreach (var gauge in Model.GaugeSuggestions)
+        {
+            <option value="@gauge.Label">@OpenNestRuleDisplay.Inches(gauge.ThicknessIn) in</option>
+        }
+        </datalist>
+        <button type="submit">Preview</button>
+    </form>
+    @if (Model.Error is not null)
+    {
+        <p class="form-error" role="alert">@Model.Error</p>
+    }
+    @if (Model.PreviewThicknessIn is { } previewIn)
+    {
+        <p role="status" class="opennest-preview-summary">At <strong>@OpenNestRuleDisplay.Inches(previewIn) in</strong>@(Model.PreviewGaugeLabel is null ? "" : $" ({Model.PreviewGaugeLabel})"), OpenNest is offered @Model.Preview.Sum(r => r.Specs.Count) catalog materials.</p>
+        <table class="opennest-preview-table">
+            <thead><tr><th scope="col">Rank</th><th scope="col">Accepts</th><th scope="col">Thickness range</th><th scope="col">Resolves to</th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.Preview)
+            {
+                <tr class="@(row.Specs.Count == 0 ? "opennest-preview-empty" : null)">
+                    <td><span class="opennest-rank">@row.Rank</span></td>
+                    <td>@row.Source</td>
+                    <td>@row.Range</td>
+                    <td>
+                    @if (row.Specs.Count == 0)
+                    {
+                        <span>@(row.InRange ? "Nothing new at this thickness: no active catalog material, or one a better rank already offers" : "Outside this entry's thickness range")</span>
+                    }
+                    else
+                    {
+                        <ul class="opennest-spec-list">
+                        @foreach (var spec in row.Specs)
+                        {
+                            <li>@spec.DisplayName <span class="opennest-number">@OpenNestRuleDisplay.Inches(spec.ThicknessIn) in@(spec.GaugeLabel is null ? "" : $" · {spec.GaugeLabel}")</span></li>
+                        }
+                        </ul>
+                    }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+</section>
+
+<section class="opennest-rules" aria-labelledby="entries-title">
+    <div class="material-catalog-heading">
+        <div><h2 id="entries-title">Accepted catalog materials</h2></div>
+        <span class="material-catalog-count">@Model.Rule.Entries.Count entries</span>
+    </div>
+    <ol class="opennest-rule-entries">
+    @foreach (var entry in Model.Rule.Entries.OrderBy(e => e.Rank))
+    {
+        <li>
+            <span class="opennest-rank">@entry.Rank</span>
+            <span>@OpenNestRuleDisplay.Catalog(entry.MaterialFamily, entry.Grade, entry.Finish)</span>
+            <span class="opennest-range">@OpenNestRuleDisplay.Range(entry.MinThicknessIn, entry.MaxThicknessIn)</span>
+        </li>
+    }
+    </ol>
+</section>
+
+<section class="opennest-overrides" aria-labelledby="overrides-title">
+    <div class="material-catalog-heading">
+        <div>
+            <h2 id="overrides-title">Rank 0 overrides</h2>
+            <p>Exact mappings for @name at one thickness. An approved one comes ahead of the rule.</p>
+        </div>
+    </div>
+    @if (Model.Overrides.Count == 0)
+    {
+        <p class="empty-state">No exact mappings for this material.</p>
+    }
+    else
+    {
+        <table class="opennest-override-table">
+            <thead><tr><th scope="col">Thickness (in)</th><th scope="col">Catalog material</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.Overrides)
+            {
+                <tr>
+                    <td class="opennest-number">@row.Thickness</td>
+                    <td>@(row.MaterialSpec?.DisplayName ?? "Missing catalog material")@(row.MaterialSpec is { IsActive: false } ? " (inactive)" : "")</td>
+                    <td>@row.Status</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+</section>

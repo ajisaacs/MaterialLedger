@@ -97,6 +97,59 @@ public sealed class OpenNestAcceptanceRuleServiceTests : IClassFixture<SqlServer
         Assert.False(await db.OpenNestAcceptanceRules.AnyAsync(x => x.ExternalKey == OpenNestMaterialKey.ForRule(material, "HR")));
     }
 
+    [Fact]
+    public async Task DeleteAsync_removes_the_rule_and_its_entries_but_keeps_exact_mappings()
+    {
+        await using var db = _fixture.CreateContext();
+        var (user, family) = await SeedUserAsync(db);
+        var gauge = new MaterialSpec { MaterialFamily = family, Grade = "A1011", Finish = "HR", ThicknessIn = .0598m, DisplayName = "HR 16", IsActive = true };
+        var mapped = new MaterialSpec { MaterialFamily = family, Grade = "A36", ThicknessIn = .25m, DisplayName = "A36 1/4", IsActive = true };
+        db.AddRange(gauge, mapped);
+        await db.SaveChangesAsync();
+        var service = new OpenNestAcceptanceRuleService(db, new OperationLogGuard(db));
+        var material = $"Delete {family}";
+        db.MaterialSpecExternalMappings.Add(new MaterialSpecExternalMapping
+        {
+            ExternalSystem = "OpenNest", ExternalKey = OpenNestMaterialKey.For(material, "HR", .25m),
+            MaterialSpecId = mapped.MaterialSpecId, Status = ExternalMappingStatus.Approved,
+        });
+        await db.SaveChangesAsync();
+        await service.SaveAsync(Guid.NewGuid(), new SaveOpenNestAcceptanceRuleRequest(material, "HR",
+            [new(family, "A1011", "HR"), new(family, "A36", null)]), user.AppUserId);
+        var ruleId = await db.OpenNestAcceptanceRules.Where(x => x.ExternalKey == OpenNestMaterialKey.ForRule(material, "HR"))
+            .Select(x => x.OpenNestAcceptanceRuleId).SingleAsync();
+        var correlationId = Guid.NewGuid();
+
+        await service.DeleteAsync(correlationId, ruleId, user.AppUserId);
+
+        Assert.False(await db.OpenNestAcceptanceRules.AnyAsync(x => x.OpenNestAcceptanceRuleId == ruleId));
+        Assert.False(await db.OpenNestAcceptanceEntries.AnyAsync(x => x.OpenNestAcceptanceRuleId == ruleId));
+        Assert.False((await service.ResolveAsync(material, "HR", .0598m)).Mapped);
+        var exact = await service.ResolveAsync(material, "HR", .25m);
+        Assert.Equal(new[] { new OpenNestAcceptedSpec(mapped.MaterialSpecId, 0) }, exact.Specs);
+        Assert.Equal(1, await db.OperationLogs.CountAsync(x => x.CorrelationId == correlationId && x.ProcedureName == "DeleteOpenNestAcceptanceRule"));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_replays_a_repeated_correlation_id_and_rejects_a_missing_rule()
+    {
+        await using var db = _fixture.CreateContext();
+        var (user, family) = await SeedUserAsync(db);
+        var service = new OpenNestAcceptanceRuleService(db, new OperationLogGuard(db));
+        var material = $"Delete replay {family}";
+        await service.SaveAsync(Guid.NewGuid(), new SaveOpenNestAcceptanceRuleRequest(material, "", [new(family, "A36", null)]), user.AppUserId);
+        var ruleId = await db.OpenNestAcceptanceRules.Where(x => x.ExternalKey == OpenNestMaterialKey.ForRule(material, ""))
+            .Select(x => x.OpenNestAcceptanceRuleId).SingleAsync();
+        var correlationId = Guid.NewGuid();
+
+        await service.DeleteAsync(correlationId, ruleId, user.AppUserId);
+        await service.DeleteAsync(correlationId, ruleId, user.AppUserId);
+
+        Assert.Equal(1, await db.OperationLogs.CountAsync(x => x.CorrelationId == correlationId));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteAsync(Guid.NewGuid(), ruleId, user.AppUserId));
+        await Assert.ThrowsAsync<OperationConflictException>(() => service.DeleteAsync(correlationId, ruleId + 1, user.AppUserId));
+    }
+
     private static async Task<(AppUser User, string Family)> SeedUserAsync(Data.MaterialLedgerDbContext db)
     {
         var user = new AppUser { Username = $"rule-{Guid.NewGuid():N}", DisplayName = "Rule Editor", PasswordHash = "hash", Role = AppUserRole.Manager };

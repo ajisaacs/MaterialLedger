@@ -1,0 +1,112 @@
+@page
+@model MaterialLedger.Web.Pages.Materials.OpenNestRules.IndexModel
+@using MaterialLedger.Web.Pages.Materials.OpenNestRules
+@{ Layout = "Shared/_Layout"; ViewData["Title"] = "OpenNest material rules"; }
+
+<section class="control-header">
+    <div>
+        <p class="eyebrow">Material catalog</p>
+        <h1>OpenNest material rules</h1>
+        <p>OpenNest names material generically. Each rule lists, best first, the catalog materials its nests may be cut from; the thickness of the nest picks the actual size.</p>
+    </div>
+    @if (Model.CanEdit)
+    {
+        <div class="control-header-actions">
+            <a class="button button-primary" asp-page="Edit">Add rule</a>
+        </div>
+    }
+</section>
+
+@if (Model.Deleted is not null)
+{
+    <p class="alert-success" role="status">Deleted the rule for @Model.Deleted.</p>
+}
+@if (Model.Error is not null)
+{
+    <p class="form-error" role="alert">@Model.Error</p>
+}
+
+<section class="opennest-rules" aria-labelledby="rules-title">
+    <div class="material-catalog-heading">
+        <div>
+            <h2 id="rules-title">Acceptance rules</h2>
+            <p>Rank 1 is preferred. A material is only substituted when its rule lists it.</p>
+        </div>
+        <span class="material-catalog-count">@Model.Rules.Count rules</span>
+    </div>
+
+    @if (Model.Rules.Count == 0)
+    {
+        <p class="empty-state">No acceptance rules yet. OpenNest nests resolve only through exact mappings until a rule is added.</p>
+    }
+
+    <div class="opennest-rule-grid">
+    @foreach (var rule in Model.Rules)
+    {
+        var (material, grade) = OpenNestRuleDisplay.SplitRuleKey(rule.ExternalKey);
+        <article class="opennest-rule-card" data-rule-key="@rule.ExternalKey">
+            <header>
+                <div>
+                    <p class="eyebrow">OpenNest material · grade</p>
+                    <h3><a asp-page="Details" asp-route-id="@rule.OpenNestAcceptanceRuleId">@OpenNestRuleDisplay.Name(material, grade)</a></h3>
+                </div>
+                <small>Updated @rule.UpdatedAtUtc.ToLocalTime().ToString("MMM d, yyyy")@(rule.UpdatedByUser is null ? "" : $" by {rule.UpdatedByUser.DisplayName}")</small>
+            </header>
+            <ol class="opennest-rule-entries">
+            @foreach (var entry in rule.Entries.OrderBy(e => e.Rank))
+            {
+                <li>
+                    <span class="opennest-rank">@entry.Rank</span>
+                    <span>@OpenNestRuleDisplay.Catalog(entry.MaterialFamily, entry.Grade, entry.Finish)</span>
+                    <span class="opennest-range">@OpenNestRuleDisplay.Range(entry.MinThicknessIn, entry.MaxThicknessIn)</span>
+                </li>
+            }
+            </ol>
+            <footer>
+                <a class="button button-secondary" asp-page="Details" asp-route-id="@rule.OpenNestAcceptanceRuleId">Preview</a>
+                @if (Model.CanEdit)
+                {
+                    <a class="button button-secondary" asp-page="Edit" asp-route-id="@rule.OpenNestAcceptanceRuleId">Edit</a>
+                    <form method="post" asp-page-handler="Delete" asp-route-id="@rule.OpenNestAcceptanceRuleId"
+                          data-confirm="Delete the rule for @OpenNestRuleDisplay.Name(material, grade)? Exact mappings stay." onsubmit="return confirm(this.dataset.confirm)">
+                        <input type="hidden" name="CorrelationId" value="@Guid.NewGuid()" />
+                        <button class="button-secondary opennest-delete" type="submit">Delete</button>
+                    </form>
+                }
+            </footer>
+        </article>
+    }
+    </div>
+</section>
+
+<section class="opennest-overrides" aria-labelledby="overrides-title">
+    <div class="material-catalog-heading">
+        <div>
+            <h2 id="overrides-title">Rank 0 overrides</h2>
+            <p>Exact OpenNest material, grade and thickness mappings, approved from a nest. An approved one is offered ahead of every rule entry.</p>
+        </div>
+        <span class="material-catalog-count">@Model.Overrides.Count mappings</span>
+    </div>
+    @if (Model.Overrides.Count == 0)
+    {
+        <p class="empty-state">No exact mappings.</p>
+    }
+    else
+    {
+        <table class="opennest-override-table">
+            <thead><tr><th scope="col">OpenNest material</th><th scope="col">Grade</th><th scope="col">Thickness (in)</th><th scope="col">Catalog material</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.Overrides)
+            {
+                <tr>
+                    <td>@row.Material</td>
+                    <td>@(string.IsNullOrEmpty(row.Grade) ? "—" : row.Grade)</td>
+                    <td class="opennest-number">@row.Thickness</td>
+                    <td>@(row.MaterialSpec?.DisplayName ?? "Missing catalog material")@(row.MaterialSpec is { IsActive: false } ? " (inactive)" : "")</td>
+                    <td>@row.Status</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+</section>

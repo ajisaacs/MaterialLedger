@@ -3,7 +3,7 @@
 -- acceptance rules.
 --
 -- OpenNestAcceptanceRuleService reads rules for GET /api/stock/opennest and saves them by
--- replacing a rule's entries, so entries need DELETE; rules themselves are never deleted.
+-- replacing a rule's entries, so entries need DELETE. Deleting whole rules came later (material-permissions-v12.sql).
 --
 -- Run against the real `MaterialLedger` database only after the AddOpenNestAcceptanceRules EF
 -- migration has been applied, using an account with GRANT rights. This is a manual administrative
