@@ -18,7 +18,7 @@
 .detail-grid dt {
   color: var(--muted);
   font-size: 0.76rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -56,7 +56,7 @@
   padding: 0.85rem;
 }
 .outcome-option:has(input:checked) {
-  background: #e6f3f5;
+  background: var(--blue-tint);
   border-color: var(--blue);
 }
 .outcome-option input {

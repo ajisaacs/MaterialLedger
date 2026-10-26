@@ -7,7 +7,7 @@
   width: 100%;
 }
 .sheet-entry-dialog::backdrop {
-  background: rgb(18 36 43 / 65%);
+  background: rgb(17 24 39 / 45%);
 }
 .dialog-heading {
   align-items: flex-start;

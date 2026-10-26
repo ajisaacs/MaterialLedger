@@ -60,6 +60,16 @@
         </aside>
         <main class="workspace"><article class="content">@RenderBody()</article></main>
     </div>
+    <script>
+        // Highlight the nav link for the current section (e.g. /Vendors/Details highlights Vendors).
+        (function () {
+            var section = function (path) { return path.toLowerCase().split('/')[1] || ''; };
+            var current = section(location.pathname);
+            document.querySelectorAll('.primary-nav a').forEach(function (link) {
+                if (section(new URL(link.href).pathname) === current) link.setAttribute('aria-current', 'page');
+            });
+        })();
+    </script>
 }
 else { @RenderBody() }
 </body>

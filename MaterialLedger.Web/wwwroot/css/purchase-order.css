@@ -21,7 +21,7 @@
 .po-section-heading > span {
   color: var(--muted);
   font-size: 0.76rem;
-  font-weight: 750;
+  font-weight: 600;
   text-align: right;
 }
 .po-order-grid {
@@ -67,7 +67,7 @@
 .po-line-card span {
   color: var(--muted);
   font-size: 0.68rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -84,8 +84,8 @@
   margin: 0;
 }
 .po-lines-empty {
-  background: #f7fafb;
-  border: 1px dashed #b7c5c9;
+  background: var(--hover);
+  border: 1px dashed var(--line-strong);
   color: var(--muted);
   margin: 1rem 0;
   padding: 1rem;
@@ -115,7 +115,7 @@
   width: 100%;
 }
 .po-line-dialog::backdrop {
-  background: rgb(18 36 43 / 65%);
+  background: rgb(17 24 39 / 45%);
 }
 .po-line-dialog .po-line {
   border: 0;

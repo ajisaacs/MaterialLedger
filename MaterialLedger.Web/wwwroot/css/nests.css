@@ -5,7 +5,7 @@
   color: var(--muted);
   display: inline-block;
   font-size: 0.85rem;
-  font-weight: 700;
+  font-weight: 600;
   margin-bottom: 1rem;
   text-decoration: none;
 }
@@ -15,8 +15,8 @@
 }
 .nest-hero {
   align-items: end;
-  background: var(--rail);
-  color: #f5fbfb;
+  background: var(--hero);
+  color: var(--hero-ink);
   display: grid;
   gap: 1.5rem;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -24,26 +24,26 @@
   padding: clamp(1.35rem, 3vw, 2.4rem);
 }
 .nest-hero .eyebrow {
-  color: #9fcbd1;
+  color: var(--hero-muted);
 }
 .nest-hero h1 {
   font-size: clamp(2rem, 4.5vw, 4rem);
   overflow-wrap: anywhere;
 }
 .nest-status {
-  background: #254b55;
-  border: 1px solid #47717a;
-  color: #d9f0f3;
+  background: #2c3644;
+  border: 1px solid var(--hero-line);
+  color: var(--hero-ink);
   display: inline-flex;
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.08em;
   margin-top: 0.85rem;
   padding: 0.45rem 0.65rem;
   text-transform: uppercase;
 }
 .nest-hero-meta {
-  border-left: 1px solid #3a5961;
+  border-left: 1px solid var(--hero-line);
   display: grid;
   gap: 0.85rem;
   margin: 0;
@@ -51,15 +51,15 @@
   padding-left: 1.5rem;
 }
 .nest-hero-meta dt {
-  color: #9fcbd1;
+  color: var(--hero-muted);
   font-size: 0.65rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .nest-hero-meta dd {
   font-size: 0.98rem;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0.2rem 0 0;
 }
 .nest-overview {
@@ -102,7 +102,7 @@
   width: 42%;
 }
 .nest-parts-table td:first-child {
-  font-weight: 700;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .nest-parts-table td:nth-last-child(-n + 2),
@@ -139,7 +139,7 @@
 .nest-mapping-summary > span {
   color: var(--muted);
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -212,7 +212,7 @@
   margin-bottom: 0;
 }
 .nest-requirements-action {
-  background: #f5f8f8;
+  background: var(--hover);
   border-top: 1px solid var(--line);
   padding: 0.75rem 1.1rem;
 }
@@ -261,7 +261,7 @@
   text-align: right;
 }
 .nest-stock-actions {
-  background: #f5f8f8;
+  background: var(--hover);
   border-top: 1px solid var(--line);
   color: var(--muted);
   display: block;
@@ -289,7 +289,7 @@
   }
   .nest-hero-meta {
     border-left: 0;
-    border-top: 1px solid #3a5961;
+    border-top: 1px solid var(--hero-line);
     grid-template-columns: 1fr 1fr;
     min-width: 0;
     padding: 1rem 0 0;
@@ -325,7 +325,7 @@
   .nest-part-card dt {
     color: var(--muted);
     font-size: 0.75rem;
-    font-weight: 700;
+    font-weight: 600;
   }
   .nest-part-card dd {
     margin: 0;

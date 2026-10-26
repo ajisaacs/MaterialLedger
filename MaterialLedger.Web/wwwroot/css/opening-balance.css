@@ -45,7 +45,7 @@
 .opening-balance-warning a {
   flex: 0 0 auto;
   font-size: 0.82rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 .opening-balance-form {
   max-width: 940px !important;
@@ -66,7 +66,7 @@
 .opening-balance-section-heading > span {
   color: var(--muted);
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.05em;
   text-align: right;
   text-transform: uppercase;
@@ -126,7 +126,7 @@
 }
 .opening-balance-kind-options label:has(input:checked),
 .opening-balance-quarantine:has(input:checked) {
-  background: #e6f3f5;
+  background: var(--blue-tint);
   border-color: var(--blue);
 }
 .opening-balance-kind-options input,
@@ -155,13 +155,13 @@
 }
 .input-with-unit small {
   align-items: center;
-  background: #e6edef;
-  border: 1px solid #afbdc2;
+  background: #f1f3f6;
+  border: 1px solid var(--line-strong);
   border-left: 0;
   color: var(--muted);
   display: flex;
   font-size: 0.82rem;
-  font-weight: 800;
+  font-weight: 600;
   padding: 0 0.7rem;
 }
 .opening-balance-notes > div {
