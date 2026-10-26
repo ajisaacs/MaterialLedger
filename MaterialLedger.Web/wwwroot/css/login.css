@@ -4,8 +4,8 @@
   min-height: 100vh;
 }
 .login-intro {
-  background: var(--rail);
-  color: #edf6f7;
+  background: var(--hero);
+  color: var(--hero-ink);
   display: flex;
   flex-direction: column;
   gap: clamp(4rem, 16vh, 11rem);
@@ -15,13 +15,13 @@
   max-width: 590px;
 }
 .login-intro .eyebrow {
-  color: #9fcbd1;
+  color: var(--hero-muted);
 }
 .login-intro h1 {
   font-size: clamp(2.5rem, 5vw, 5rem);
 }
 .login-intro p:last-child {
-  color: #b5c8cb;
+  color: var(--hero-muted);
   font-size: 1.08rem;
 }
 .login-panel {

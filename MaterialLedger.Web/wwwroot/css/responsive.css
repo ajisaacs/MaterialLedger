@@ -14,7 +14,12 @@
   .summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .support-row {
+  table.recent-work-table {
+    display: table;
+    white-space: normal;
+  }
+  .support-row,
+  .workboard-columns {
     grid-template-columns: 1fr;
   }
   .sidebar {
@@ -55,19 +60,18 @@
   }
   .mobile-primary-nav-container > summary {
     align-items: center;
-    background: #1a353c;
-    border: 1px solid #31535c;
-    color: #f5fbfb;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--ink);
     cursor: pointer;
     display: flex;
-    font-size: 0.88rem;
-    font-weight: 800;
+    font-size: 0.9rem;
+    font-weight: 500;
     justify-content: space-between;
-    letter-spacing: 0.04em;
     list-style: none;
-    min-height: 2.8rem;
+    min-height: 2.75rem;
     padding: 0 0.85rem;
-    text-transform: uppercase;
   }
   .mobile-primary-nav-container > summary::-webkit-details-marker {
     display: none;
@@ -96,13 +100,15 @@
   }
   .mobile-primary-nav-container[open] > summary {
     border-bottom-color: transparent;
+    border-radius: var(--radius) var(--radius) 0 0;
   }
   .mobile-primary-nav-container:not([open]) > .mobile-primary-nav {
     display: none;
   }
   .mobile-primary-nav {
-    background: #132a30;
-    border: 1px solid #31535c;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 0 0 var(--radius) var(--radius);
     border-top: 0;
     max-height: min(60vh, 28rem);
     overflow-y: auto;
@@ -110,7 +116,7 @@
   }
   .primary-nav p {
     display: block;
-    font-size: 0.62rem;
+    font-size: 0.75rem;
     margin: 0.9rem 0.65rem 0.35rem;
   }
   .primary-nav p:first-child {
@@ -135,13 +141,11 @@
     align-items: start;
     flex-direction: column;
   }
-  .workboard-toolbar-actions,
-  .quick-actions {
+  .workboard-toolbar-actions {
     align-items: stretch;
     width: 100%;
   }
-  .workboard-toolbar-actions .button,
-  .quick-actions .button {
+  .workboard-toolbar-actions .button {
     flex: 1;
     text-align: center;
   }
@@ -150,16 +154,16 @@
     grid-template-columns: 1fr auto;
     width: 100%;
   }
-  .workboard-search label {
+  .workboard-search-advanced {
     grid-column: 1 / -1;
+    padding: 0.25rem 0.5rem;
   }
   .action-queue-row {
-    align-items: start;
-    grid-template-columns: 1fr auto;
+    gap: 0.75rem;
+    grid-template-columns: 2.5rem 1fr auto;
   }
-  .action-queue-row span {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .action-queue-row.is-clear b {
+    display: none;
   }
   .summary-grid,
   .workflow-grid,
@@ -268,7 +272,7 @@
   .nest-part-card dt {
     color: var(--ink);
     font-size: 0.78rem;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .nest-part-card dd {
@@ -300,7 +304,7 @@
 
   .inventory-card-item {
     font-size: 1rem;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .inventory-card-item a {
@@ -315,7 +319,7 @@
   }
 
   .inventory-card-body dt {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ink);
   }
 
@@ -353,7 +357,7 @@
   }
 
   .workflow-card-material {
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .workflow-card-body {
@@ -365,7 +369,7 @@
   }
 
   .workflow-card-body dt {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ink);
   }
 
@@ -434,7 +438,7 @@
   .recent-work-card-body dt {
     color: var(--ink);
     font-size: 0.78rem;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .recent-work-card-body dd {
@@ -462,7 +466,7 @@
 
   .nest-card-name {
     font-size: 1rem;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .nest-card-status {
@@ -481,7 +485,7 @@
   .nest-card-body dt {
     color: var(--ink);
     font-size: 0.78rem;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .nest-card-body dd {
@@ -517,7 +521,7 @@
   }
 
   .closeout-card-material {
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .closeout-card-body {
@@ -529,7 +533,7 @@
   }
 
   .closeout-card-body dt {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ink);
   }
 

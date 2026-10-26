@@ -1,6 +1,5 @@
 .workboard-toolbar {
   align-items: center;
-  border-bottom: 1px solid var(--line);
   display: flex;
   gap: 1.25rem;
   justify-content: space-between;
@@ -10,26 +9,75 @@
 .workboard-section-heading h2 {
   margin: 0;
 }
-.workboard-toolbar h1 {
-  font-size: 1.7rem;
-}
 .workboard-toolbar p {
   color: var(--muted);
-  font-size: 0.88rem;
-  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  margin: 0.25rem 0 0;
 }
-.workboard-toolbar-actions,
-.quick-actions {
+.workboard-toolbar p a,
+.workboard-section-heading a,
+.workboard-search-advanced {
+  color: inherit;
+  text-decoration: none;
+}
+.workboard-section-heading a:hover,
+.workboard-search-advanced:hover {
+  color: var(--blue-dark);
+  text-decoration: underline;
+}
+.workboard-toolbar p a:hover {
+  text-decoration: underline;
+  color: var(--blue-dark);
+}
+.workboard-toolbar-actions {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 0.65rem;
 }
-.workboard-toolbar-actions .button,
-.quick-actions .button {
+.workboard-toolbar-actions .button {
   margin: 0;
 }
-.workboard-section {
+.workboard-search {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 0.5rem;
+}
+.workboard-search label {
+  clip: rect(0, 0, 0, 0);
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  position: absolute;
+  width: 1px;
+}
+.workboard-search input[type="search"] {
+  border-color: transparent;
+  font-size: 0.95rem;
+  min-width: 0;
+}
+.workboard-search .button {
+  margin: 0;
+}
+.workboard-search-advanced {
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 0 0.5rem;
+  white-space: nowrap;
+}
+.workboard-columns {
+  align-items: start;
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: minmax(0, 1fr) 19rem;
+  margin-top: 2rem;
+}
+.workboard-section + .workboard-section {
   margin-top: 2rem;
 }
 .workboard-section-heading {
@@ -37,65 +85,119 @@
   display: flex;
   gap: 1rem;
   justify-content: space-between;
-  margin-bottom: 0.8rem;
+  margin-bottom: 0.65rem;
 }
-.workboard-section-heading a {
+.workboard-section-heading a,
+.workboard-section-meta {
+  color: var(--muted);
   font-size: 0.85rem;
-  font-weight: 750;
 }
 .action-queue {
+  background: var(--surface);
   border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 .action-queue-row {
   align-items: center;
-  background: var(--surface);
-  border-left: 4px solid transparent;
   color: var(--ink);
   display: grid;
   gap: 1rem;
-  grid-template-columns: minmax(12rem, 1fr) minmax(8rem, 1fr) auto;
-  padding: 0.9rem 1rem;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  padding: 0.85rem 1rem;
   text-decoration: none;
 }
 .action-queue-row + .action-queue-row {
   border-top: 1px solid var(--line);
 }
 .action-queue-row:hover {
-  background: #f7fbfb;
+  background: var(--hover);
+}
+.action-queue-row em {
+  background: var(--blue-tint);
+  border-radius: var(--radius);
+  color: var(--blue-dark);
+  font-size: 1.05rem;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  padding: 0.35rem 0;
+  text-align: center;
+}
+.action-queue-row-warning em {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.action-queue-row-alert em {
+  background: var(--red-tint);
+  color: var(--red);
 }
 .action-queue-row span {
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: 0.85rem;
+}
+.action-queue-row strong {
+  color: var(--ink);
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 500;
 }
 .action-queue-row b {
   color: var(--blue-dark);
-  font-size: 0.82rem;
+  font-size: 0.85rem;
+  font-weight: 500;
 }
-.action-queue-row-warning {
-  border-left-color: var(--amber);
-}
-.action-queue-row-alert {
-  border-left-color: var(--red);
-}
-.action-queue .empty-state {
-  border: 0;
+.action-queue-row.is-clear em {
+  background: #f1f3f6;
   color: var(--muted);
+}
+.action-queue-row.is-clear strong {
+  color: var(--muted);
+  font-weight: 400;
+}
+.action-queue-row.is-clear b {
+  color: var(--muted);
+  visibility: hidden;
+}
+.action-queue-row.is-clear:hover b {
+  visibility: visible;
+}
+.workboard-aside {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem 0.5rem 0.5rem;
+}
+.workboard-aside h2 {
+  font-size: 0.95rem;
+  margin: 0 0.6rem 0.5rem;
+}
+.quick-actions a {
+  border-radius: var(--radius);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column-reverse;
   font-size: 0.9rem;
+  font-weight: 500;
+  padding: 0.55rem 0.6rem;
+  text-decoration: none;
+}
+.quick-actions a:hover {
+  background: var(--hover);
+}
+.quick-actions span {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+  margin-top: 0.1rem;
+}
+.recent-work-table {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  border-collapse: separate;
+  border-spacing: 0;
   margin: 0;
-  padding: 0.15rem 0;
-}
-.workboard-search {
-  align-items: center;
-  display: grid;
-  gap: 0.65rem;
-  grid-template-columns: 16rem minmax(0, 1fr) auto;
-}
-.workboard-search label {
-  font-size: 0.82rem;
-  font-weight: 750;
-}
-.workboard-search input[type="search"] {
-  min-width: 0;
+  overflow: hidden;
 }
 
 .summary-grid {
@@ -114,14 +216,14 @@
   text-decoration: none;
 }
 .summary-card:hover {
-  background: #f7fbfb;
+  background: var(--hover);
 }
 .summary-card span,
 .summary-card small {
   color: var(--muted);
   display: block;
   font-size: 0.72rem;
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -186,7 +288,7 @@
   color: var(--blue);
   font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
   font-size: 0.77rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.08em;
 }
 .workflow-card h3 {
@@ -227,12 +329,12 @@
   background: var(--surface);
   color: var(--ink);
   font-size: 0.9rem;
-  font-weight: 800;
+  font-weight: 600;
   padding: 1rem;
   text-decoration: none;
 }
 .support-links a:hover {
-  background: #f7fbfb;
+  background: var(--hover);
 }
 .support-links span {
   color: var(--muted);
@@ -240,4 +342,7 @@
   font-size: 0.76rem;
   font-weight: 500;
   margin-top: 0.3rem;
+}
+form.workboard-search {
+  max-width: none;
 }

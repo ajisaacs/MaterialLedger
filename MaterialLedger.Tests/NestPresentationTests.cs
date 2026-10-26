@@ -314,7 +314,7 @@ public sealed class NestPresentationTests
         var home = ReadPage("Index.cshtml");
 
         Assert.Contains("<a asp-page=\"/Nests/Index\">Nests</a>", layout);
-        Assert.Contains("asp-page=\"/Nests/Index\">Nests</a>", home);
+        Assert.Matches("asp-page=\"/Nests/Index\">(<span>[^<]*</span>)?Nests</a>", home);
     }
 
     private static async Task SeedMappingAsync(MaterialLedgerDbContext db)
