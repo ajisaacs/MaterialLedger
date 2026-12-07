@@ -37,9 +37,11 @@ public class AttachmentStorageService(MaterialLedgerDbContext db, string storage
             checksum = Convert.ToHexString(sha.Hash!);
             File.Move(tempPath, finalPath);
             var attachment = new Attachment { EntityType = entityType, EntityId = entityId, StoragePath = storedFileName, OriginalFileName = displayName, ContentType = contentType, ByteLength = byteLength, Checksum = checksum, UploadedAtUtc = DateTime.UtcNow, UploadedBy = uploadedBy };
-            db.Attachments.Add(attachment);
             try
             {
+                // Tracking can fail too (a disposed context throws here, not in SaveChanges),
+                // and by now the file is already at its final path.
+                db.Attachments.Add(attachment);
                 await db.SaveChangesAsync(cancellationToken);
             }
             catch
