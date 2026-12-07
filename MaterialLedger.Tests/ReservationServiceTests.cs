@@ -216,8 +216,11 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateReservationBatchAsync(
             Guid.NewGuid(), [RequestFor(available.InventoryItemId), RequestFor(unavailable.InventoryItemId)], userId));
 
-        Assert.Equal(0, await db.MaterialReservations.CountAsync());
-        Assert.Equal(0, await db.MaterialTransactions.CountAsync());
+        // The class shares one database, so count only what this batch could have written.
+        var availableId = available.InventoryItemId;
+        var unavailableId = unavailable.InventoryItemId;
+        Assert.Equal(0, await db.MaterialReservations.CountAsync(x => x.InventoryItemId == availableId || x.InventoryItemId == unavailableId));
+        Assert.Equal(0, await db.MaterialTransactions.CountAsync(x => x.InventoryItemId == availableId || x.InventoryItemId == unavailableId));
     }
 
     [Fact]
