@@ -26,6 +26,8 @@ public record CreateReservationRequest(
     Guid? OpenNestNestId = null,
     string? NestName = null);
 
+public record ApproveReservationRequest(long MaterialReservationId, byte[] ExpectedRowVersion);
+
 public class ReservationResult
 {
     public required long MaterialReservationId { get; init; }
@@ -39,6 +41,8 @@ public interface IReservationService
 {
     Task<IdempotentResult<ReservationResult>> CreateReservationAsync(Guid correlationId, CreateReservationRequest request, int createdBy);
     Task<ReservationResult> ApproveReservationAsync(Guid correlationId, long materialReservationId, byte[] expectedRowVersion, int approvedBy);
+    Task<IReadOnlyList<ReservationResult>> ApproveReservationBatchAsync(
+        Guid correlationId, IReadOnlyList<ApproveReservationRequest> approvals, int approvedBy);
     Task<ReservationResult> ReleaseReservationAsync(Guid correlationId, long materialReservationId, byte[] expectedRowVersion, int releasedBy, string? notes);
 }
 
@@ -258,6 +262,122 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return result;
+    }
+
+    /// <summary>
+    /// Approves a set of proposed holds in one serializable transaction. A nest program is cut as a
+    /// whole, so every hold is approved or none is. Every hold is checked before any entity is
+    /// changed, so a rejected batch leaves nothing pending on the shared <see cref="MaterialLedgerDbContext"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<ReservationResult>> ApproveReservationBatchAsync(
+        Guid correlationId, IReadOnlyList<ApproveReservationRequest> approvals, int approvedBy)
+    {
+        if (approvals.Count == 0)
+            throw new InvalidOperationException("At least one material hold is required.");
+        var reservationIds = new List<long>(approvals.Count);
+        foreach (var approval in approvals)
+        {
+            if (reservationIds.Contains(approval.MaterialReservationId))
+                throw new InvalidOperationException(
+                    $"Reservation {approval.MaterialReservationId} is listed more than once — each reservation can only be approved once.");
+            reservationIds.Add(approval.MaterialReservationId);
+        }
+
+        var payloadHash = HashPayload(approvals.Select(approval => new
+        {
+            materialReservationId = approval.MaterialReservationId,
+            expectedRowVersion = Convert.ToHexString(approval.ExpectedRowVersion)
+        }).ToList());
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var outcome = await operationLog.CheckAsync(correlationId, "ApproveReservationBatch", payloadHash, approvedBy);
+        if (outcome.Kind == OperationLogOutcomeKind.Replay)
+        {
+            var replay = JsonSerializer.Deserialize<List<ReservationResult>>(outcome.ResultSummary!)!;
+            await transaction.CommitAsync();
+            return replay;
+        }
+
+        var reservations = await db.MaterialReservations.Where(x => reservationIds.Contains(x.MaterialReservationId))
+            .ToDictionaryAsync(x => x.MaterialReservationId);
+        var itemIds = reservations.Values.Select(x => x.InventoryItemId).Distinct().ToList();
+        var items = await db.InventoryItems.Where(x => itemIds.Contains(x.InventoryItemId))
+            .ToDictionaryAsync(x => x.InventoryItemId);
+
+        // What the holds earlier in this batch claim. The database cannot see them yet, so a sheet
+        // or a bundle balance shared by several holds is decided from these.
+        var singleSheetClaims = new Dictionary<long, long>();
+        var bundleApprovalsInBatch = new Dictionary<long, int>();
+        var bundleActiveCounts = new Dictionary<long, int>();
+        var accepted = new List<(MaterialReservation Reservation, InventoryItem Item)>(approvals.Count);
+
+        foreach (var approval in approvals)
+        {
+            var reservationId = approval.MaterialReservationId;
+            if (!reservations.TryGetValue(reservationId, out var reservation))
+                throw new InvalidOperationException($"Reservation {reservationId} does not exist.");
+
+            if (!reservation.RowVersion.SequenceEqual(approval.ExpectedRowVersion))
+                throw new ReservationConcurrencyException(
+                    $"Reservation {reservationId} was changed by someone else since it was loaded. Refresh and try again.");
+
+            if (reservation.Status != ReservationStatus.Proposed)
+                throw new InvalidOperationException(
+                    $"Reservation {reservationId} is {reservation.Status}, not Proposed — only a Proposed reservation can be approved.");
+
+            var item = items[reservation.InventoryItemId];
+            var itemId = item.InventoryItemId;
+
+            if (item.Status != InventoryItemStatus.Available)
+                throw new ReservationBalanceException(
+                    $"Item '{item.PublicItemCode}' is no longer available to approve reservation {reservationId} against (current status: {item.Status}).");
+
+            if (item.ItemKind is InventoryItemKind.Drop or InventoryItemKind.FullSheet)
+            {
+                if (singleSheetClaims.TryGetValue(itemId, out var claimedBy))
+                    throw new ReservationBalanceException(
+                        $"Item '{item.PublicItemCode}' is a single sheet already taken by reservation {claimedBy} in this batch — it cannot also be approved for reservation {reservationId}.");
+                singleSheetClaims.Add(itemId, reservationId);
+            }
+            else
+            {
+                if (!bundleActiveCounts.TryGetValue(itemId, out var activeCount))
+                {
+                    activeCount = await db.MaterialReservations.CountAsync(r =>
+                        r.InventoryItemId == itemId && BundleActiveStatuses.Contains(r.Status));
+                    bundleActiveCounts.Add(itemId, activeCount);
+                }
+
+                var earlierInBatch = bundleApprovalsInBatch.GetValueOrDefault(itemId);
+                if (activeCount + earlierInBatch + 1 > item.QuantityOnHand)
+                    throw new ReservationBalanceException(earlierInBatch == 0
+                        ? $"Item '{item.PublicItemCode}' has {item.QuantityOnHand - activeCount:0.###} of {item.QuantityOnHand:0.###} available — insufficient balance to approve reservation {reservationId}."
+                        : $"Item '{item.PublicItemCode}' has {item.QuantityOnHand - activeCount:0.###} of {item.QuantityOnHand:0.###} available and earlier holds in this batch already use {earlierInBatch} — insufficient balance to approve reservation {reservationId}.");
+                bundleApprovalsInBatch[itemId] = earlierInBatch + 1;
+            }
+
+            accepted.Add((reservation, item));
+        }
+
+        var now = DateTime.UtcNow;
+        foreach (var (reservation, item) in accepted)
+        {
+            if (item.ItemKind is InventoryItemKind.Drop or InventoryItemKind.FullSheet)
+                item.Status = InventoryItemStatus.Reserved;
+
+            reservation.Status = ReservationStatus.Approved;
+            reservation.ApprovedAtUtc = now;
+            reservation.ApprovedBy = approvedBy;
+        }
+
+        var results = accepted.Select(x => new ReservationResult
+        {
+            MaterialReservationId = x.Reservation.MaterialReservationId, Status = x.Reservation.Status
+        }).ToList();
+        operationLog.Record(correlationId, "ApproveReservationBatch", payloadHash, JsonSerializer.Serialize(results), approvedBy);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return results;
     }
 
     public async Task<ReservationResult> ReleaseReservationAsync(Guid correlationId, long materialReservationId, byte[] expectedRowVersion, int releasedBy, string? notes)

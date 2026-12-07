@@ -186,6 +186,7 @@ public sealed class ReservationDetailsContextPresentationTests
             ApproveCalls++;
             return Task.FromResult(new ReservationResult { MaterialReservationId = materialReservationId, Status = ReservationStatus.Approved });
         }
+        public Task<IReadOnlyList<ReservationResult>> ApproveReservationBatchAsync(Guid correlationId, IReadOnlyList<ApproveReservationRequest> approvals, int approvedBy) => throw new NotImplementedException();
         public Task<ReservationResult> ReleaseReservationAsync(Guid correlationId, long materialReservationId, byte[] expectedRowVersion, int releasedBy, string? notes)
         {
             ReleaseCalls++;

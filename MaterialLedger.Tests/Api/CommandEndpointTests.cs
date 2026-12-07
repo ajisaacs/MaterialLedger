@@ -313,6 +313,7 @@ public class CommandEndpointTests : IClassFixture<CommandEndpointTests.ApiFactor
                 new ReservationResult { MaterialReservationId = 99, Status = ReservationStatus.Proposed }, Calls > 1));
         }
         public Task<ReservationResult> ApproveReservationAsync(Guid correlationId, long materialReservationId, byte[] expectedRowVersion, int approvedBy) => throw new NotImplementedException();
+        public Task<IReadOnlyList<ReservationResult>> ApproveReservationBatchAsync(Guid correlationId, IReadOnlyList<ApproveReservationRequest> approvals, int approvedBy) => throw new NotImplementedException();
         public Task<ReservationResult> ReleaseReservationAsync(Guid correlationId, long materialReservationId, byte[] expectedRowVersion, int releasedBy, string? notes) => throw new NotImplementedException();
     }
 

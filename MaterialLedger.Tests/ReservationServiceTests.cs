@@ -496,6 +496,250 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
             service.ApproveReservationAsync(Guid.NewGuid(), approved.MaterialReservationId, approved.RowVersion, userId));
     }
 
+    // One Proposed hold per item id, in order; repeat an id to put several holds on the same item.
+    private static async Task<List<MaterialReservation>> ProposeHoldsAsync(
+        ReservationService service, MaterialLedgerDbContext db, int userId, params long[] itemIds)
+    {
+        var holds = new List<MaterialReservation>();
+        foreach (var itemId in itemIds)
+        {
+            var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(itemId), userId);
+            holds.Add(await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId));
+        }
+        return holds;
+    }
+
+    // Copies the row version: EF replaces the tracked value when the row is next saved.
+    private static ApproveReservationRequest ApprovalFor(MaterialReservation hold) =>
+        new(hold.MaterialReservationId, hold.RowVersion.ToArray());
+
+    private static async Task<List<MaterialReservation>> ReloadHoldsAsync(MaterialLedgerDbContext db, IEnumerable<MaterialReservation> holds)
+    {
+        var ids = holds.Select(x => x.MaterialReservationId).ToList();
+        db.ChangeTracker.Clear();
+        return await db.MaterialReservations.Where(x => ids.Contains(x.MaterialReservationId))
+            .OrderBy(x => x.MaterialReservationId).ToListAsync();
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_AllProposed_ApprovesEveryHoldAndReservesSingleSheetItems()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var drop = NewDrop(slotId, specId, userId);
+        var sheet = NewDrop(slotId, specId, userId);
+        sheet.ItemKind = InventoryItemKind.FullSheet;
+        db.InventoryItems.AddRange(drop, sheet);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, drop.InventoryItemId, sheet.InventoryItemId);
+        // Newest hold first, so request order differs from id order.
+        var approvals = new[] { ApprovalFor(holds[1]), ApprovalFor(holds[0]) };
+
+        var results = await service.ApproveReservationBatchAsync(Guid.NewGuid(), approvals, userId);
+
+        Assert.Equal(approvals.Select(x => x.MaterialReservationId), results.Select(x => x.MaterialReservationId));
+        Assert.All(results, result => Assert.Equal(ReservationStatus.Approved, result.Status));
+        var after = await ReloadHoldsAsync(db, holds);
+        Assert.Equal(2, after.Count);
+        Assert.All(after, hold =>
+        {
+            Assert.Equal(ReservationStatus.Approved, hold.Status);
+            Assert.Equal(userId, hold.ApprovedBy);
+            Assert.NotNull(hold.ApprovedAtUtc);
+        });
+        Assert.Equal(after[0].ApprovedAtUtc, after[1].ApprovedAtUtc);
+        var itemIds = new List<long> { drop.InventoryItemId, sheet.InventoryItemId };
+        var itemsAfter = await db.InventoryItems.Where(x => itemIds.Contains(x.InventoryItemId)).ToListAsync();
+        Assert.Equal(2, itemsAfter.Count);
+        Assert.All(itemsAfter, item => Assert.Equal(InventoryItemStatus.Reserved, item.Status));
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_OneStaleRowVersion_ApprovesNothing()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var first = NewDrop(slotId, specId, userId);
+        var second = NewDrop(slotId, specId, userId);
+        db.InventoryItems.AddRange(first, second);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, first.InventoryItemId, second.InventoryItemId);
+        var correlationId = Guid.NewGuid();
+        // The stale hold comes last, after the first hold has already passed every check.
+        var approvals = new[] { ApprovalFor(holds[0]), new ApproveReservationRequest(holds[1].MaterialReservationId, new byte[8]) };
+
+        await Assert.ThrowsAsync<ReservationConcurrencyException>(() =>
+            service.ApproveReservationBatchAsync(correlationId, approvals, userId));
+
+        Assert.False(db.ChangeTracker.HasChanges()); // nothing left pending for a later save on this context
+        var after = await ReloadHoldsAsync(db, holds);
+        Assert.Equal(2, after.Count);
+        Assert.All(after, hold =>
+        {
+            Assert.Equal(ReservationStatus.Proposed, hold.Status);
+            Assert.Null(hold.ApprovedAtUtc);
+            Assert.Null(hold.ApprovedBy);
+        });
+        var itemIds = new List<long> { first.InventoryItemId, second.InventoryItemId };
+        var itemsAfter = await db.InventoryItems.Where(x => itemIds.Contains(x.InventoryItemId)).ToListAsync();
+        Assert.Equal(2, itemsAfter.Count);
+        Assert.All(itemsAfter, item => Assert.Equal(InventoryItemStatus.Available, item.Status));
+        Assert.False(await db.OperationLogs.AnyAsync(x => x.CorrelationId == correlationId));
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_HoldNotProposed_ThrowsInvalidOperationAndApprovesNothing()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var first = NewDrop(slotId, specId, userId);
+        var second = NewDrop(slotId, specId, userId);
+        db.InventoryItems.AddRange(first, second);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, first.InventoryItemId, second.InventoryItemId);
+        await service.ApproveReservationAsync(Guid.NewGuid(), holds[0].MaterialReservationId, holds[0].RowVersion, userId);
+        // Current row versions for both, so only the status check can reject the batch.
+        var current = await ReloadHoldsAsync(db, holds);
+        var alreadyApproved = current.Single(x => x.MaterialReservationId == holds[0].MaterialReservationId);
+        var stillProposed = current.Single(x => x.MaterialReservationId == holds[1].MaterialReservationId);
+        Assert.Equal(ReservationStatus.Approved, alreadyApproved.Status);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ApproveReservationBatchAsync(
+            Guid.NewGuid(), [ApprovalFor(stillProposed), ApprovalFor(alreadyApproved)], userId));
+
+        // EF also reports its own failures as InvalidOperationException, so pin this one to the status check.
+        Assert.Contains($"Reservation {alreadyApproved.MaterialReservationId} is Approved", exception.Message);
+        Assert.False(db.ChangeTracker.HasChanges());
+        var after = await ReloadHoldsAsync(db, [stillProposed]);
+        Assert.Equal(ReservationStatus.Proposed, Assert.Single(after).Status);
+        var secondAfter = await db.InventoryItems.SingleAsync(x => x.InventoryItemId == second.InventoryItemId);
+        Assert.Equal(InventoryItemStatus.Available, secondAfter.Status);
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_SameDropOnTwoHolds_ThrowsBalanceExceptionAndApprovesNothing()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var item = NewDrop(slotId, specId, userId);
+        db.InventoryItems.Add(item);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, item.InventoryItemId, item.InventoryItemId);
+
+        var exception = await Assert.ThrowsAsync<ReservationBalanceException>(() =>
+            service.ApproveReservationBatchAsync(Guid.NewGuid(), holds.Select(ApprovalFor).ToList(), userId));
+
+        Assert.Contains(item.PublicItemCode, exception.Message);
+        Assert.False(db.ChangeTracker.HasChanges());
+        var after = await ReloadHoldsAsync(db, holds);
+        Assert.Equal(2, after.Count);
+        Assert.All(after, hold => Assert.Equal(ReservationStatus.Proposed, hold.Status));
+        var itemAfter = await db.InventoryItems.SingleAsync(x => x.InventoryItemId == item.InventoryItemId);
+        Assert.Equal(InventoryItemStatus.Available, itemAfter.Status);
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_BundleWithTwoOnHand_ApprovesTwoHoldsInOneBatch()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var item = NewBundle(slotId, specId, userId, 2m);
+        db.InventoryItems.Add(item);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, item.InventoryItemId, item.InventoryItemId);
+
+        var results = await service.ApproveReservationBatchAsync(Guid.NewGuid(), holds.Select(ApprovalFor).ToList(), userId);
+
+        Assert.Equal(2, results.Count);
+        var after = await ReloadHoldsAsync(db, holds);
+        Assert.Equal(2, after.Count);
+        Assert.All(after, hold => Assert.Equal(ReservationStatus.Approved, hold.Status));
+        var itemAfter = await db.InventoryItems.SingleAsync(x => x.InventoryItemId == item.InventoryItemId);
+        Assert.Equal(InventoryItemStatus.Available, itemAfter.Status); // a bundle is never flipped to Reserved
+        Assert.Equal(2m, itemAfter.QuantityOnHand);
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_BundleWithTwoOnHand_RejectsThreeHoldsAndApprovesNothing()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var item = NewBundle(slotId, specId, userId, 2m);
+        db.InventoryItems.Add(item);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, item.InventoryItemId, item.InventoryItemId, item.InventoryItemId);
+
+        var exception = await Assert.ThrowsAsync<ReservationBalanceException>(() =>
+            service.ApproveReservationBatchAsync(Guid.NewGuid(), holds.Select(ApprovalFor).ToList(), userId));
+
+        Assert.Contains(item.PublicItemCode, exception.Message);
+        Assert.False(db.ChangeTracker.HasChanges());
+        var after = await ReloadHoldsAsync(db, holds);
+        Assert.Equal(3, after.Count);
+        Assert.All(after, hold => Assert.Equal(ReservationStatus.Proposed, hold.Status));
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_BundleWithAnActiveHold_CountsItAlongsideTheBatch()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var item = NewBundle(slotId, specId, userId, 2m);
+        db.InventoryItems.Add(item);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, item.InventoryItemId, item.InventoryItemId, item.InventoryItemId);
+        await service.ApproveReservationAsync(Guid.NewGuid(), holds[0].MaterialReservationId, holds[0].RowVersion, userId);
+        var remaining = holds.Skip(1).ToList();
+
+        // One sheet is already spoken for, so only one of the two remaining holds fits.
+        await Assert.ThrowsAsync<ReservationBalanceException>(() =>
+            service.ApproveReservationBatchAsync(Guid.NewGuid(), remaining.Select(ApprovalFor).ToList(), userId));
+
+        var after = await ReloadHoldsAsync(db, remaining);
+        Assert.Equal(2, after.Count);
+        Assert.All(after, hold => Assert.Equal(ReservationStatus.Proposed, hold.Status));
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_RetryWithSameCorrelationId_ReturnsSameResultWithoutReapplying()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var first = NewDrop(slotId, specId, userId);
+        var second = NewDrop(slotId, specId, userId);
+        db.InventoryItems.AddRange(first, second);
+        await db.SaveChangesAsync();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var holds = await ProposeHoldsAsync(service, db, userId, first.InventoryItemId, second.InventoryItemId);
+        var approvals = holds.Select(ApprovalFor).ToList();
+        var correlationId = Guid.NewGuid();
+
+        var firstResults = await service.ApproveReservationBatchAsync(correlationId, approvals, userId);
+        var afterFirst = await ReloadHoldsAsync(db, holds);
+        // The row versions in the request are now stale, so only a replay can succeed.
+        var secondResults = await service.ApproveReservationBatchAsync(correlationId, approvals, userId);
+
+        Assert.Equal(
+            firstResults.Select(x => (x.MaterialReservationId, x.Status)),
+            secondResults.Select(x => (x.MaterialReservationId, x.Status)));
+        var afterSecond = await ReloadHoldsAsync(db, holds);
+        Assert.Equal(2, afterSecond.Count);
+        for (var i = 0; i < afterSecond.Count; i++)
+        {
+            Assert.Equal(ReservationStatus.Approved, afterSecond[i].Status);
+            Assert.Equal(afterFirst[i].ApprovedAtUtc, afterSecond[i].ApprovedAtUtc);
+            Assert.Equal(afterFirst[i].RowVersion, afterSecond[i].RowVersion); // the row was not written again
+        }
+        Assert.Equal(1, await db.OperationLogs.CountAsync(x => x.CorrelationId == correlationId));
+    }
+
     [Fact]
     public async Task ReleaseReservationAsync_Approved_RestoresItemAvailabilityAndWritesTransaction()
     {
@@ -598,6 +842,47 @@ public class ReservationNestReferenceValidationTests
         new(1, null, null, null, ReservationEquipment.Laser, null, null, null, null,
             OpenNestNestId: hasNestId ? Guid.NewGuid() : null,
             NestName: nestName == TooLongName ? new string('N', 201) : nestName);
+
+    private static MaterialLedgerDbContext CreateDb() => new(new DbContextOptionsBuilder<MaterialLedgerDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+}
+
+// These inputs are rejected before the transaction opens, so no SQL Server database is needed.
+// The message is asserted because the in-memory provider would itself throw InvalidOperationException
+// if the call got as far as opening a transaction.
+public class ReservationApproveBatchValidationTests
+{
+    [Fact]
+    public async Task ApproveReservationBatchAsync_NoHolds_ThrowsBeforeAnyWrite()
+    {
+        await using var db = CreateDb();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ApproveReservationBatchAsync(Guid.NewGuid(), [], 1));
+
+        Assert.Contains("at least one material hold", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await db.OperationLogs.CountAsync());
+    }
+
+    [Fact]
+    public async Task ApproveReservationBatchAsync_DuplicateReservationIds_ThrowsBeforeAnyWrite()
+    {
+        await using var db = CreateDb();
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var approvals = new[]
+        {
+            new ApproveReservationRequest(41, [1]),
+            new ApproveReservationRequest(42, [2]),
+            new ApproveReservationRequest(41, [1]),
+        };
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ApproveReservationBatchAsync(Guid.NewGuid(), approvals, 1));
+
+        Assert.Contains("Reservation 41 is listed more than once", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await db.OperationLogs.CountAsync());
+    }
 
     private static MaterialLedgerDbContext CreateDb() => new(new DbContextOptionsBuilder<MaterialLedgerDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
