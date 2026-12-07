@@ -107,3 +107,89 @@
     display: block;
   }
 }
+
+/* ── Nest cut results: every sheet of a nest in one form (single layout at every width) ── */
+.nest-cut-results {
+  max-width: 940px;
+}
+.nest-cut-row {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin: 0 0 1.25rem;
+  padding: 1.25rem;
+}
+.nest-cut-row-done {
+  border-left: 4px solid var(--green);
+}
+.nest-cut-row-header {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+.nest-cut-row-header h2 {
+  font-size: 1.18rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nest-cut-row-context {
+  display: grid;
+  gap: 0.6rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  margin: 0;
+}
+.nest-cut-row-context dt {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.nest-cut-row-context dd {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+.nest-cut-row-context ul,
+.nest-cut-row-result ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.nest-cut-row-result {
+  border-top: 1px solid var(--line);
+  margin-top: 0.9rem;
+  padding-top: 0.6rem;
+}
+.nest-cut-row .form-error {
+  margin: 0.9rem 0 0;
+}
+.nest-cut-leave-open {
+  grid-column: 1 / -1;
+}
+.nest-cut-drop-fields[hidden] {
+  display: none;
+}
+.nest-cut-drop-fields > .button {
+  margin-top: 0.9rem;
+}
+.nest-cut-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin: 1rem 0;
+}
+@media (max-width: 720px) {
+  .nest-cut-row {
+    padding: 0.9rem 1rem;
+  }
+  .nest-cut-row .outcome-options,
+  .nest-cut-row .remnant-entry {
+    grid-template-columns: 1fr;
+  }
+  .nest-cut-actions .button {
+    flex: 1;
+    min-height: 3rem;
+  }
+}

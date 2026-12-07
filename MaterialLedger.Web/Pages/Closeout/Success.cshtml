@@ -2,7 +2,22 @@
 @page
 @model MaterialLedger.Web.Pages.Closeout.SuccessModel
 @{ Layout = "Shared/_Layout"; }
-<h1>Reservation @Model.ReservationId closed out</h1>
+@if (Model.HoldFound)
+{
+    <header class="page-heading">
+        <p class="eyebrow">Cut result</p>
+        <h1>Cut result recorded</h1>
+        <p>Material hold @Model.ReservationId — @Model.ItemCode</p>
+    </header>
+}
+else
+{
+    <header class="page-heading">
+        <p class="eyebrow">Cut result</p>
+        <h1>Material hold not found</h1>
+    </header>
+    <p class="form-error" role="alert">Material hold @Model.ReservationId does not exist, so there is no cut result to show.</p>
+}
 @if (Model.RemnantCode is not null)
 {
     <p>
@@ -18,4 +33,24 @@
     </p>
     <p>QR payload for a printed label: <code>@Model.RemnantCode</code></p>
 }
-<p><a asp-page="Index" asp-route-Status="@Model.Status" asp-route-Equipment="@Model.Equipment">Back to closeout list</a></p>
+@if (Model.NestId is not null)
+{
+    <section aria-label="Nest progress">
+        <h2>Nest @Model.NestName</h2>
+        @if (Model.CutResultNeededCount > 0)
+        {
+            <p>@(Model.CutResultNeededCount == 1 ? "1 material hold for this nest still needs a cut result." : $"{Model.CutResultNeededCount} material holds for this nest still need a cut result.")</p>
+            <p><a class="button button-primary" asp-page="/Closeout/Nest" asp-route-nestId="@Model.NestId">Record the remaining cut results for this nest</a></p>
+        }
+        @if (Model.AwaitingApprovalCount > 0)
+        {
+            <p>@(Model.AwaitingApprovalCount == 1 ? "1 material hold for this nest is still waiting for approval." : $"{Model.AwaitingApprovalCount} material holds for this nest are still waiting for approval.")</p>
+        }
+        @if (Model.OpenNestHoldCount == 0)
+        {
+            <p>No material holds for this nest are still open.</p>
+        }
+        <p><a class="button" asp-page="/Nests/Details" asp-route-id="@Model.NestId">Back to nest</a></p>
+    </section>
+}
+<p><a asp-page="Index" asp-route-Status="@Model.Status" asp-route-Equipment="@Model.Equipment">Back to cut-result queue</a></p>

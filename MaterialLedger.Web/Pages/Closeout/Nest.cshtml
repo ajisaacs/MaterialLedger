@@ -1,0 +1,240 @@
+@* MaterialLedger.Web/Pages/Closeout/Nest.cshtml *@
+@page "{nestId:guid}"
+@model MaterialLedger.Web.Pages.Closeout.NestModel
+@using MaterialLedger.Data.Models
+@{ Layout = "Shared/_Layout"; ViewData["Title"] = "Record nest cut results"; }
+<section class="nest-cut-results">
+    <header class="page-heading">
+        <p class="eyebrow">OpenNest cutting program</p>
+        <h1>Record cut results@(Model.NestName is null ? "" : $" — {Model.NestName}")</h1>
+        <p>Choose what physically remains for each sheet you are recording. Every sheet starts as “Not recorded yet”; a sheet left that way stays open, so you can record it later.</p>
+    </header>
+
+    @if (Model.Confirmation is not null)
+    {
+        <p class="alert-success" role="status">@Model.Confirmation</p>
+    }
+    @if (Model.NoLongerOpenCount > 0)
+    {
+        <p class="info-banner" role="status">@(Model.NoLongerOpenCount == 1 ? "1 sheet is no longer waiting for a cut result, so nothing was recorded for it." : $"{Model.NoLongerOpenCount} sheets are no longer waiting for a cut result, so nothing was recorded for them.")</p>
+    }
+    @if (Model.Error is not null)
+    {
+        <p class="form-error" role="alert">@Model.Error</p>
+    }
+
+    @if (Model.Sheets.Count == 0)
+    {
+        <p class="empty-state">No material holds for this nest are waiting for a cut result.</p>
+    }
+    @if (Model.AwaitingApprovalCount > 0)
+    {
+        <p class="info-banner">@(Model.AwaitingApprovalCount == 1 ? "1 material hold for this nest is still waiting for approval." : $"{Model.AwaitingApprovalCount} material holds for this nest are still waiting for approval.") A cut result can be recorded after approval.</p>
+    }
+
+    @if (Model.Sheets.Count > 0)
+    {
+        <form method="post" class="nest-cut-form">
+            @Html.AntiForgeryToken()
+            @for (var i = 0; i < Model.Sheets.Count; i++)
+            {
+                var row = Model.Sheets[i];
+                var input = row.Input;
+                <article class="nest-cut-row@(row.IsRecorded ? " nest-cut-row-done" : "")" data-cut-row="@i" aria-labelledby="nest-cut-row-title-@i">
+                    <input type="hidden" name="Rows[@i].MaterialReservationId" value="@input.MaterialReservationId" />
+                    <header class="nest-cut-row-header">
+                        <h2 id="nest-cut-row-title-@i">@row.ItemCode</h2>
+                        <span class="workflow-status @row.StatusCssClass">@row.StatusLabel</span>
+                    </header>
+                    <dl class="nest-cut-row-context">
+                        <div><dt>Material</dt><dd>@row.Material</dd></div>
+                        <div><dt>Usable size</dt><dd>@row.UsableSize</dd></div>
+                        <div><dt>Source location</dt><dd>@row.SourceLocation</dd></div>
+                        <div>
+                            <dt>Expected usable drops</dt>
+                            <dd>
+                                @if (row.ExpectedDrops.Count > 0)
+                                {
+                                    <ul>
+                                        @foreach (var expected in row.ExpectedDrops)
+                                        {
+                                            <li>@expected</li>
+                                        }
+                                    </ul>
+                                }
+                                else
+                                {
+                                    @:No estimate recorded
+                                }
+                            </dd>
+                        </div>
+                    </dl>
+
+                    @if (row.Recorded is { } recorded)
+                    {
+                        <div class="nest-cut-row-result">
+                            <p><strong>Cut result recorded:</strong> @NestCutResultRows.OutcomeLabel(recorded.Outcome)</p>
+                            @if (recorded.AlreadyRecorded)
+                            {
+                                <p class="form-hint">This cut result had already been recorded, so this submission did not change it.</p>
+                            }
+                            @if (recorded.Drops.Count > 0)
+                            {
+                                <p>@(recorded.Drops.Count == 1 ? "New drop item code:" : "New drop item codes:")</p>
+                                <ul>
+                                    @foreach (var drop in recorded.Drops)
+                                    {
+                                        <li><a asp-page="/Inventory/Details" asp-route-id="@drop.InventoryItemId"><strong>@drop.ItemCode</strong></a> — @drop.Size@(drop.LocationCode is null ? "" : $", placed in {drop.LocationCode}")</li>
+                                    }
+                                </ul>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(recorded.Notes))
+                            {
+                                <p>Notes: @recorded.Notes</p>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <input type="hidden" name="Rows[@i].CorrelationId" value="@input.CorrelationId" />
+                        <input type="hidden" name="Rows[@i].RowVersionBase64" value="@input.RowVersionBase64" />
+                        @if (row.Error is not null)
+                        {
+                            <p class="form-error" role="alert">@row.Error</p>
+                        }
+
+                        <fieldset>
+                            <legend>After the cut, what remains?</legend>
+                            <p class="form-hint">Select the one physical outcome that was observed.</p>
+                            <div class="outcome-options">
+                                <label class="outcome-option" for="outcome-consumed-@i">
+                                    <input id="outcome-consumed-@i" type="radio" name="Rows[@i].Outcome" value="AllConsumed" checked="@(input.Outcome == ProductionConsumptionOutcome.AllConsumed)" />
+                                    <span><strong>Nothing usable remains</strong><small>Material was consumed or remaining pieces are scrap.</small></span>
+                                </label>
+                                <label class="outcome-option" for="outcome-returned-@i">
+                                    <input id="outcome-returned-@i" type="radio" name="Rows[@i].Outcome" value="FullSheetReturned" checked="@(input.Outcome == ProductionConsumptionOutcome.FullSheetReturned)" />
+                                    <span><strong>Full sheet returned</strong><small>The original sheet is back in its source location.</small></span>
+                                </label>
+                                <label class="outcome-option" for="outcome-drop-@i">
+                                    <input id="outcome-drop-@i" type="radio" name="Rows[@i].Outcome" value="UsableDropCreated" checked="@(input.Outcome == ProductionConsumptionOutcome.UsableDropCreated)" />
+                                    <span><strong>Usable rectangular drop remains</strong><small>Measure it and record where it was placed.</small></span>
+                                </label>
+                                <label class="outcome-option" for="outcome-review-@i">
+                                    <input id="outcome-review-@i" type="radio" name="Rows[@i].Outcome" value="NeedsReview" checked="@(input.Outcome == ProductionConsumptionOutcome.NeedsReview)" />
+                                    <span><strong>Material needs review</strong><small>Use when the physical outcome is unknown or needs follow-up.</small></span>
+                                </label>
+                                <label class="outcome-option nest-cut-leave-open" for="outcome-none-@i">
+                                    <input id="outcome-none-@i" type="radio" name="Rows[@i].Outcome" value="" checked="@(input.Outcome is null)" />
+                                    <span><strong>Not recorded yet</strong><small>Leave this sheet open and record its cut result later.</small></span>
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <fieldset class="nest-cut-drop-fields" data-outcome="UsableDropCreated">
+                            <legend>Usable drop details</legend>
+                            <p class="form-hint">Record every usable rectangular drop. Estimated sizes are prefilled from the job; accept them as-is or adjust them to match the material on hand, then select the destination for each drop.</p>
+                            <div data-drop-list>
+                                @for (var index = 0; index < input.Remnants.Count; index++)
+                                {
+                                    var remnant = input.Remnants[index];
+                                    <div class="remnant-entry">
+                                        <label>Measured usable width (in) <input name="Rows[@i].Remnants[@index].MeasuredUsableWidthIn" value="@remnant.MeasuredUsableWidthIn" type="number" min="0.001" step="0.001" /></label>
+                                        <label>Measured usable length (in) <input name="Rows[@i].Remnants[@index].MeasuredUsableLengthIn" value="@remnant.MeasuredUsableLengthIn" type="number" min="0.001" step="0.001" /></label>
+                                        <label>Destination slot
+                                            <select name="Rows[@i].Remnants[@index].DestinationLocationId">
+                                                <option value="">-- select --</option>
+                                                @foreach (var loc in Model.DestinationChoices)
+                                                {
+                                                    <option value="@loc.InventoryLocationId" selected="@(remnant.DestinationLocationId == loc.InventoryLocationId)">@loc.LocationCode — @loc.DisplayName</option>
+                                                }
+                                            </select>
+                                        </label>
+                                    </div>
+                                }
+                            </div>
+                            <button type="button" class="button button-secondary" data-add-drop>Add another drop</button>
+                        </fieldset>
+
+                        <label class="closeout-notes">Notes (optional; explain review-needed outcomes)
+                            <textarea name="Rows[@i].Notes" maxlength="@NestCutResultRows.NotesMaxLength">@input.Notes</textarea>
+                        </label>
+                    }
+                </article>
+            }
+
+            @if (!Model.AllRecorded)
+            {
+                <div class="nest-cut-actions">
+                    <button type="submit" class="button button-primary" data-cut-submit>Record cut results</button>
+                </div>
+            }
+        </form>
+
+        <template id="nest-cut-drop-template">
+            <div class="remnant-entry">
+                <label>Measured usable width (in) <input name="Rows[__row__].Remnants[__index__].MeasuredUsableWidthIn" type="number" min="0.001" step="0.001" /></label>
+                <label>Measured usable length (in) <input name="Rows[__row__].Remnants[__index__].MeasuredUsableLengthIn" type="number" min="0.001" step="0.001" /></label>
+                <label>Destination slot
+                    <select name="Rows[__row__].Remnants[__index__].DestinationLocationId">
+                        <option value="">-- select --</option>
+                        @foreach (var loc in Model.DestinationChoices)
+                        {
+                            <option value="@loc.InventoryLocationId">@loc.LocationCode — @loc.DisplayName</option>
+                        }
+                    </select>
+                </label>
+            </div>
+        </template>
+
+        <script>
+            // Enhancement only: without it every sheet's drop fields stay visible and the form still posts.
+            (() => {
+                // One submit per click: a second click would post the same sheets again.
+                const form = document.querySelector(".nest-cut-form");
+                const submitButton = form?.querySelector("[data-cut-submit]");
+                if (form && submitButton) {
+                    form.addEventListener("submit", () => { submitButton.disabled = true; });
+                    // Coming back with the browser's Back button restores the page as it was left.
+                    window.addEventListener("pageshow", () => { submitButton.disabled = false; });
+                }
+
+                const template = document.getElementById("nest-cut-drop-template");
+                document.querySelectorAll("[data-cut-row]").forEach(row => {
+                    const dropFields = row.querySelectorAll("[data-outcome]");
+                    if (dropFields.length === 0) return;
+                    const showChosenOutcome = () => {
+                        const chosen = row.querySelector('input[type="radio"]:checked');
+                        dropFields.forEach(fields => fields.hidden = !chosen || chosen.value !== fields.dataset.outcome);
+                    };
+                    row.addEventListener("change", event => {
+                        if (event.target.type === "radio") showChosenOutcome();
+                    });
+                    showChosenOutcome();
+
+                    row.querySelector("[data-add-drop]")?.addEventListener("click", () => {
+                        const list = row.querySelector("[data-drop-list]");
+                        if (!list || !template) return;
+                        const index = list.querySelectorAll(".remnant-entry").length;
+                        const fragment = template.content.cloneNode(true);
+                        fragment.querySelectorAll("[name]").forEach(field =>
+                            field.name = field.name.replace("__row__", row.dataset.cutRow).replace("__index__", index));
+                        list.appendChild(fragment);
+                    });
+                });
+            })();
+        </script>
+    }
+
+    <div class="nest-cut-actions">
+        @if (Model.AllRecorded)
+        {
+            <a class="button button-primary" asp-page="/Nests/Details" asp-route-id="@Model.NestId">Back to nest</a>
+            <a class="button button-secondary" asp-page="Index">Back to cut-result queue</a>
+        }
+        else
+        {
+            <a asp-page="/Nests/Details" asp-route-id="@Model.NestId">Back to nest</a>
+            <a asp-page="Index">Back to cut-result queue</a>
+        }
+    </div>
+</section>

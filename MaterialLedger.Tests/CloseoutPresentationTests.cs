@@ -211,6 +211,188 @@ public sealed class CloseoutPresentationTests
         Assert.Contains("asp-route-Equipment=\"@Model.Equipment\"", details);
     }
 
+    [Fact]
+    public void Success_page_uses_material_hold_and_cut_result_wording_and_keeps_the_drop_label_output()
+    {
+        var page = ReadCloseoutPage("Success.cshtml");
+        var model = ReadCloseoutPage("Success.cshtml.cs");
+
+        Assert.Contains("<h1>Cut result recorded</h1>", page);
+        Assert.Equal(2, CountOccurrences(page, "<p class=\"eyebrow\">Cut result</p>"));
+        Assert.DoesNotContain("closeout<", page, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Material hold @Model.ReservationId", page);
+        Assert.Contains("@Model.ItemCode", page);
+        Assert.DoesNotContain("Reservation @Model", page);
+        Assert.DoesNotContain("closed out", page, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("closeout list", page, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("New drop item code:", page);
+        Assert.Contains("<a asp-page=\"/Inventory/Details\" asp-route-id=\"@Model.RemnantItemId\"><strong>@Model.RemnantCode</strong></a>", page);
+        Assert.Contains("QR payload for a printed label: <code>@Model.RemnantCode</code>", page);
+        Assert.Contains("<a asp-page=\"Index\" asp-route-Status=\"@Model.Status\" asp-route-Equipment=\"@Model.Equipment\">Back to cut-result queue</a>", page);
+        Assert.Contains("[BindProperty(SupportsGet = true)] public ReservationStatus? Status", model);
+        Assert.Contains("[BindProperty(SupportsGet = true)] public ReservationEquipment? Equipment", model);
+    }
+
+    [Fact]
+    public void Success_page_reports_the_nests_open_holds_and_links_the_nest_and_its_remaining_cut_results()
+    {
+        var page = ReadCloseoutPage("Success.cshtml");
+
+        Assert.Matches(@"@if \(Model\.NestId is not null\)[\s\S]*@if \(Model\.CutResultNeededCount > 0\)", page);
+        Assert.Contains("1 material hold for this nest still needs a cut result.", page);
+        Assert.Contains("material holds for this nest still need a cut result.", page);
+        Assert.Contains("1 material hold for this nest is still waiting for approval.", page);
+        Assert.Contains("material holds for this nest are still waiting for approval.", page);
+        Assert.Matches(@"@if \(Model\.OpenNestHoldCount == 0\)\s*\{\s*<p>No material holds for this nest are still open\.</p>", page);
+        // The link to the nest's cut-result page sits inside the "needs a cut result" block only: a nest whose
+        // remaining holds are all still proposed has nothing to record yet.
+        var remainingLink = page.IndexOf(
+            "asp-page=\"/Closeout/Nest\" asp-route-nestId=\"@Model.NestId\">Record the remaining cut results for this nest</a>", StringComparison.Ordinal);
+        Assert.InRange(remainingLink,
+            page.IndexOf("@if (Model.CutResultNeededCount > 0)", StringComparison.Ordinal),
+            page.IndexOf("@if (Model.AwaitingApprovalCount > 0)", StringComparison.Ordinal));
+        Assert.DoesNotContain("@if (Model.OpenNestHoldCount > 0)", page);
+        Assert.Equal(1, CountOccurrences(page, "asp-page=\"/Closeout/Nest\""));
+        Assert.Contains("asp-page=\"/Nests/Details\" asp-route-id=\"@Model.NestId\">Back to nest</a>", page);
+        Assert.Contains("NestOpenHoldQueryService.OpenStatuses", ReadCloseoutPage("Success.cshtml.cs"));
+    }
+
+    [Fact]
+    public async Task Success_get_counts_the_holds_of_the_nest_that_are_still_open()
+    {
+        await using var db = CreateDb();
+        var nestId = Guid.NewGuid();
+        await AddNestHoldsAsync(db, nestId, "ON-NEST-7",
+            (42, ReservationStatus.ClosedConsumed), (43, ReservationStatus.Proposed), (44, ReservationStatus.Approved),
+            (45, ReservationStatus.AwaitingCloseout), (46, ReservationStatus.Released), (47, ReservationStatus.Exception));
+        await AddNestHoldsAsync(db, Guid.NewGuid(), "OTHER-NEST", (50, ReservationStatus.Approved));
+        var model = NewSuccessModel(db);
+        model.Status = ReservationStatus.Approved;
+        model.Equipment = ReservationEquipment.Laser;
+
+        await model.OnGetAsync(42, "DROP-9", 900);
+
+        Assert.True(model.HoldFound);
+        Assert.Equal(42, model.ReservationId);
+        Assert.Equal("SHEET-42", model.ItemCode);
+        Assert.Equal(nestId, model.NestId);
+        Assert.Equal("ON-NEST-7", model.NestName);
+        Assert.Equal(2, model.CutResultNeededCount);
+        Assert.Equal(1, model.AwaitingApprovalCount);
+        Assert.Equal(3, model.OpenNestHoldCount);
+        Assert.Equal("DROP-9", model.RemnantCode);
+        Assert.Equal(900, model.RemnantItemId);
+        Assert.Equal(ReservationStatus.Approved, model.Status);
+        Assert.Equal(ReservationEquipment.Laser, model.Equipment);
+    }
+
+    [Fact]
+    public async Task Success_get_offers_no_cut_results_to_record_when_the_nests_remaining_holds_are_only_proposed()
+    {
+        await using var db = CreateDb();
+        var nestId = Guid.NewGuid();
+        await AddNestHoldsAsync(db, nestId, "ON-NEST-7",
+            (42, ReservationStatus.ClosedConsumed), (43, ReservationStatus.ClosedReturned), (44, ReservationStatus.Proposed));
+        var model = NewSuccessModel(db);
+
+        await model.OnGetAsync(42, null, null);
+
+        Assert.Equal(nestId, model.NestId);
+        Assert.Equal(0, model.CutResultNeededCount);
+        Assert.Equal(1, model.AwaitingApprovalCount);
+        Assert.Equal(1, model.OpenNestHoldCount);
+    }
+
+    [Fact]
+    public async Task Success_get_reports_no_open_holds_once_the_last_hold_of_the_nest_is_done()
+    {
+        await using var db = CreateDb();
+        var nestId = Guid.NewGuid();
+        await AddNestHoldsAsync(db, nestId, "ON-NEST-7", (42, ReservationStatus.ClosedConsumed), (43, ReservationStatus.ClosedReturned));
+        var model = NewSuccessModel(db);
+
+        await model.OnGetAsync(42, null, null);
+
+        Assert.Equal(nestId, model.NestId);
+        Assert.Equal(0, model.CutResultNeededCount);
+        Assert.Equal(0, model.AwaitingApprovalCount);
+        Assert.Equal(0, model.OpenNestHoldCount);
+    }
+
+    [Fact]
+    public async Task Success_get_shows_no_nest_progress_for_a_hold_that_has_no_nest()
+    {
+        await using var db = CreateDb();
+        await AddNestHoldsAsync(db, null, null, (42, ReservationStatus.ClosedConsumed), (43, ReservationStatus.Approved));
+        var model = NewSuccessModel(db);
+
+        await model.OnGetAsync(42, null, null);
+
+        Assert.True(model.HoldFound);
+        Assert.Equal("SHEET-42", model.ItemCode);
+        Assert.Null(model.NestId);
+        Assert.Equal(0, model.OpenNestHoldCount);
+    }
+
+    [Fact]
+    public async Task Success_get_for_a_hold_that_does_not_exist_renders_without_hold_or_nest_details()
+    {
+        await using var db = CreateDb();
+        var model = NewSuccessModel(db);
+
+        await model.OnGetAsync(999, "DROP-9", null);
+
+        Assert.False(model.HoldFound);
+        Assert.Equal(999, model.ReservationId);
+        Assert.Null(model.ItemCode);
+        Assert.Null(model.NestId);
+        Assert.Equal(0, model.OpenNestHoldCount);
+        Assert.Equal("DROP-9", model.RemnantCode);
+        var page = ReadCloseoutPage("Success.cshtml");
+        Assert.Matches(@"@if \(Model\.HoldFound\)[\s\S]*else\s*\{[\s\S]*<p class=\""form-error\"" role=\""alert\"">Material hold @Model\.ReservationId does not exist", page);
+    }
+
+    private static SuccessModel NewSuccessModel(MaterialLedgerDbContext db) =>
+        new(db) { PageContext = NewPageContext() };
+
+    private static async Task AddNestHoldsAsync(MaterialLedgerDbContext db, Guid? nestId, string? nestName,
+        params (long Id, ReservationStatus Status)[] holds)
+    {
+        var user = await db.AppUsers.FindAsync(7)
+            ?? new AppUser { AppUserId = 7, Username = "operator", DisplayName = "Operator", PasswordHash = "hash" };
+        var spec = await db.MaterialSpecs.FindAsync(1L)
+            ?? new MaterialSpec { MaterialSpecId = 1, MaterialFamily = "Steel", DisplayName = "Steel", ThicknessIn = 0.25m, IsActive = true };
+        var location = await db.InventoryLocations.FindAsync(1L)
+            ?? new InventoryLocation { InventoryLocationId = 1, LocationCode = "S-1", DisplayName = "Shelf 1", LocationType = InventoryLocationType.Shelf, StorageMode = InventoryStorageMode.RolloutShelf, IsActive = true };
+        foreach (var (id, status) in holds)
+        {
+            db.MaterialReservations.Add(new MaterialReservation
+            {
+                MaterialReservationId = id,
+                InventoryItem = new InventoryItem
+                {
+                    InventoryItemId = id,
+                    PublicItemCode = $"SHEET-{id}",
+                    MaterialSpec = spec,
+                    InventoryLocation = location,
+                    ItemKind = InventoryItemKind.FullSheet,
+                    Status = InventoryItemStatus.Reserved,
+                    QuantityOnHand = 1,
+                    ShapeClassification = ShapeClassification.Rectangular,
+                    LastObservedAtUtc = DateTime.UtcNow,
+                    LastObservedByUser = user
+                },
+                Status = status,
+                Equipment = ReservationEquipment.Laser,
+                OpenNestNestId = nestId,
+                NestName = nestName,
+                CreatedAtUtc = DateTime.UtcNow,
+                CreatedByUser = user
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
     private static MaterialLedgerDbContext CreateDb() => new(new DbContextOptionsBuilder<MaterialLedgerDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .Options);
