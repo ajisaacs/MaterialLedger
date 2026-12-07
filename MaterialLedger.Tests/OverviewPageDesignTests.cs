@@ -13,15 +13,15 @@ public sealed class OverviewPageDesignTests
         Assert.DoesNotContain("What needs to happen now?", page);
         Assert.DoesNotContain("class=\"summary-grid\"", page);
         Assert.DoesNotContain("class=\"workflow-grid\"", page);
-        Assert.Contains("Action queue", page);
+        Assert.Contains("Needs action", page);
         Assert.Contains("action-queue-row", page);
-        Assert.Contains("No material work needs action.", page);
+        Assert.Contains("All clear", page);
         Assert.Contains("<form class=\"workboard-search\" method=\"get\" action=\"/Inventory/Search\">", page);
         Assert.Contains("<label for=\"workboard-material-family\">Material, grade, finish, or location</label>", page);
         Assert.Contains("name=\"MaterialFamily\"", page);
         Assert.Contains("name=\"AvailableOnly\" value=\"true\"", page);
         Assert.Contains("Advanced filters", page);
-        Assert.Contains("Quick actions", page);
+        Assert.Contains("Start a task", page);
         Assert.Contains("Recent activity", page);
         Assert.Contains("Find material", page);
         Assert.Contains("Hold material for work", page);

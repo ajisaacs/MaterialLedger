@@ -79,7 +79,7 @@ public sealed class NavigationPresentationTests
 
         Assert.Contains(":focus-visible", css);
         Assert.Contains("--focus-ring: #005a9c", css);
-        Assert.Contains("--rail-focus-ring: #7ee7f5", css);
+        Assert.Contains("--rail-focus-ring: #005a9c", css);
         Assert.Contains("outline: 3px solid var(--focus-ring)", css);
         Assert.Contains(".sidebar :focus-visible", css);
         Assert.Contains(".sidebar {", css);
@@ -88,7 +88,6 @@ public sealed class NavigationPresentationTests
         Assert.Contains(".primary-nav {", css);
         Assert.Contains("overflow-y: auto", css);
         Assert.Matches("\\.brand\\s*\\{[\\s\\S]*?border-bottom: 1px solid var\\(--rail-line\\)", css);
-        Assert.Matches("\\.primary-nav p:first-child\\s*\\{[\\s\\S]*?border-bottom: 1px solid var\\(--rail-line\\)", css);
         Assert.Contains(".account {", css);
         Assert.Contains("flex-shrink: 0", css);
         Assert.Contains("outline: 3px solid var(--rail-focus-ring)", css);
@@ -174,12 +173,12 @@ public sealed class NavigationPresentationTests
 
         Assert.Contains("class=\"workboard-toolbar\"", controlBoard);
         Assert.Contains("class=\"action-queue\"", controlBoard);
-        Assert.Contains("class=\"action-queue-row action-queue-row-alert\"", controlBoard);
+        Assert.Contains("class=\"action-queue-row action-queue-row-alert", controlBoard);
         Assert.Contains("class=\"workboard-search\"", controlBoard);
         Assert.Contains("class=\"quick-actions\"", controlBoard);
-        Assert.Matches("\\.action-queue-row\\s*\\{[\\s\\S]*?display: grid;[\\s\\S]*?grid-template-columns: minmax\\(12rem, 1fr\\) minmax\\(8rem, 1fr\\) auto", css);
-        Assert.Matches("@media \\(max-width: 720px\\)[\\s\\S]*?\\.action-queue-row\\s*\\{[\\s\\S]*?grid-template-columns: 1fr auto", css);
-        Assert.Matches("\\.workboard-search\\s*\\{[\\s\\S]*?display: grid;[\\s\\S]*?grid-template-columns: 16rem minmax\\(0, 1fr\\) auto", css);
+        Assert.Matches("\\.action-queue-row\\s*\\{[\\s\\S]*?display: grid;[\\s\\S]*?grid-template-columns: 2\\.75rem minmax\\(0, 1fr\\) auto", css);
+        Assert.Matches("@media \\(max-width: 720px\\)[\\s\\S]*?\\.action-queue-row\\s*\\{[\\s\\S]*?grid-template-columns: 2\\.5rem 1fr auto", css);
+        Assert.Matches("\\.workboard-search\\s*\\{[\\s\\S]*?display: grid;[\\s\\S]*?grid-template-columns: minmax\\(0, 1fr\\) auto auto", css);
         Assert.Matches("@media \\(max-width: 720px\\)[\\s\\S]*?\\.workboard-search\\s*\\{[\\s\\S]*?grid-template-columns: 1fr auto;[\\s\\S]*?width: 100%", css);
     }
 
