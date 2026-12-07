@@ -21,7 +21,8 @@ public sealed class CuttingScopeTerminologyTests
         Assert.Contains("Cutting operator", details);
         Assert.Contains("Program record ID", hold);
         Assert.Contains("Program record ID", details);
-        Assert.Contains("approved holds", controlBoard);
+        // The page pluralizes in Razor (approved hold@(count == 1 ? "" : "s")), so only the stem is literal.
+        Assert.Contains("approved hold", controlBoard);
         Assert.Contains("work item", controlBoard);
 
         Assert.DoesNotContain("Laser material control", layout);
