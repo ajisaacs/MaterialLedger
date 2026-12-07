@@ -2,12 +2,16 @@
 @model MaterialLedger.Web.Pages.Nests.IndexModel
 @using MaterialLedger.Web.Services
 @using MaterialLedger.Web.Shared
-@{ Layout = "Shared/_Layout"; ViewData["Title"] = "Nests"; }
+@{
+    Layout = "Shared/_Layout"; ViewData["Title"] = "Nests";
+    // Only the cut-nests view offers the whole-nest cut-result form, to the roles that can record one.
+    var offerCutResults = Model.CutHoldsOpen && (User.IsInRole("Operator") || User.IsInRole("Manager"));
+}
 
 <header class="page-heading">
     <p class="eyebrow">Cutting workflow</p>
     <h1>View nests</h1>
-    <p>OpenNest is the source for nest material and sheet requirements. A Material Ledger hold is created only after you select a mapped on-hand item.</p>
+    <p>OpenNest is the source for nest material and sheet requirements. Open a nest to hold its sheets, approve the material holds and record the cut results.</p>
 </header>
 
 <form method="get" class="filter-bar">
@@ -28,7 +32,7 @@ else
     @if (Model.CutHoldsOpen)
     {
         <p role="status">@Model.Nests.Count cut nest(s) with open holds@(Model.Truncated ? $", checking only the newest {OpenNestCutNestService.PageSize * OpenNestCutNestService.MaxPages} cut nests" : "").</p>
-        <p class="form-hint">OpenNest marks these nests Has Been Cut, but Material Ledger still has open holds for them. Open a nest to close out its holds.</p>
+        <p class="form-hint">OpenNest marks these nests Has Been Cut, but Material Ledger still has open material holds for them. Record each nest's cut results to settle its holds.</p>
     }
     else
     {
@@ -45,7 +49,10 @@ else
                 <td><span class="@NestHoldFlagDisplay.OpenHoldBadgeCss(holds)">@NestHoldFlagDisplay.OpenHoldBadge(holds)</span></td>
                 <td>@nest.Customer</td>
                 <td>@IndexModel.MaterialText(nest)</td><td>@nest.DateCreated.ToString("yyyy-MM-dd")</td>
-                <td><a asp-page="Details" asp-route-id="@nest.Id">View nest</a></td>
+                <td>
+                    <a asp-page="Details" asp-route-id="@nest.Id">View nest</a>
+                    @if (offerCutResults && holds > 0) { <a class="nest-list-action" asp-page="/Closeout/Nest" asp-route-nestId="@nest.Id">Record cut results</a> }
+                </td>
             </tr>
         }
         </tbody>
@@ -67,6 +74,7 @@ else
             </dl>
             <div class="nest-card-action">
                 <a class="button" asp-page="Details" asp-route-id="@nest.Id">View nest</a>
+                @if (offerCutResults && holds > 0) { <a class="button button-primary" asp-page="/Closeout/Nest" asp-route-nestId="@nest.Id">Record cut results</a> }
             </div>
         </article>
     }

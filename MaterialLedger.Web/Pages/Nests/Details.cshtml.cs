@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MaterialLedger.Data;
 using MaterialLedger.Data.Census;
+using MaterialLedger.Data.Idempotency;
 using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Materials;
 using MaterialLedger.Data.Models;
@@ -35,6 +36,8 @@ public class DetailsModel(
     [BindProperty] public decimal FoundSheetLengthIn { get; set; }
     [BindProperty] public decimal FoundSheetQuantity { get; set; }
     [BindProperty] public string? FoundSheetNotes { get; set; }
+    // Posted only by the "Approve all holds" form: each proposed hold as the page rendered it.
+    [BindProperty] public List<NestHoldApprovalInput> HoldApprovals { get; set; } = [];
     public OpenNestRecord? Nest { get; private set; }
     public IReadOnlyList<OpenNestPartCount> Parts { get; private set; } = [];
     // OpenNest.Server answers 404 for /sheets until that endpoint is deployed; the nest itself still shows.
@@ -63,7 +66,32 @@ public class DetailsModel(
     public IReadOnlyList<ProgramSheetRequirement> ProgramSheetRequirements { get; private set; } = [];
     public ReservationPlan Plan { get; private set; } = new([], [], []);
     public IReadOnlyList<ProgramSheetShortfall> ProgramSheetShortfalls { get; private set; } = [];
+    /// <summary>This nest's open holds (proposed, approved, or cut and waiting for a cut result).</summary>
     public IReadOnlyList<MaterialReservation> ProgramReservations { get; private set; } = [];
+    public IReadOnlyList<MaterialReservation> ProposedHolds =>
+        ProgramReservations.Where(hold => hold.Status == ReservationStatus.Proposed).ToList();
+    /// <summary>This nest's holds that were closed with a cut result recorded (consumed, returned, or needing review).</summary>
+    public int CutResultHoldCount { get; private set; }
+    /// <summary>
+    /// The plan of what "Reserve all program sheets" would hold. Shown while the nest has no open
+    /// hold, so it shows again once every hold is closed; <see cref="ReserveAgainReason"/> then
+    /// makes the button ask first.
+    /// </summary>
+    public bool ShowHoldPlan => AcceptedSpecs.Count > 0 && ProgramSheets.Count > 0 && ProgramReservations.Count == 0;
+    /// <summary>
+    /// Why holding this nest's sheets would be a repeat: it already has open holds or holds with a
+    /// cut result, or OpenNest marks it cut. Null for a nest that was never held and is not cut.
+    /// </summary>
+    public string? ReserveAgainReason =>
+        ReserveAgainReasonFor(ProgramReservations.Count + CutResultHoldCount, CutResultHoldCount, AlreadyCut);
+    /// <summary>The confirm prompt of "Reserve all program sheets"; null when it must not ask.</summary>
+    public string? ReserveAgainPrompt => ReserveAgainReason is { } reason ? $"{reason} Hold sheets for it again?" : null;
+    /// <summary>The same warning as text beside the button, for when no script runs.</summary>
+    public string? ReserveAgainNote => ReserveAgainReason is { } reason ? $"{reason} Reserving again holds another set of sheets." : null;
+    public bool CanApproveHolds => User.IsInRole("Programmer") || User.IsInRole("Manager");
+    public bool CanRecordCutResults => User.IsInRole("Operator") || User.IsInRole("Manager");
+    public bool ShowApproveAllHolds => CanApproveHolds && ProgramReservations.Any(hold => hold.Status == ReservationStatus.Proposed);
+    public bool ShowRecordCutResults => CanRecordCutResults && ProgramReservations.Any(hold => AwaitsCutResult(hold.Status));
     public IReadOnlyList<InventoryLocation> MaterialLocations { get; private set; } = [];
     public bool ShowFoundSheetDialog { get; private set; }
     public string? Error { get; private set; }
@@ -121,6 +149,51 @@ public class DetailsModel(
         }
 
         return await CreateReservationBatchAsync(id, plan);
+    }
+
+    /// <summary>
+    /// Approves every proposed hold of this nest as the page rendered it, or none of them. Only this
+    /// nest's open holds are accepted; the service rejects a hold that changed since the page loaded
+    /// or is no longer proposed, and replays a repeated submission of the same form.
+    /// </summary>
+    public async Task<IActionResult> OnPostApproveAllHoldsAsync(Guid id)
+    {
+        if (!User.IsInRole("Programmer") && !User.IsInRole("Manager")) return Forbid();
+        await LoadAsync(id);
+        if (Nest is null) return Error is null ? NotFound() : Page();
+
+        if (HoldApprovals.Count == 0)
+        {
+            Error = "No holds were approved: no material holds were submitted for approval.";
+            return Page();
+        }
+        var nestHoldIds = ProgramReservations.Select(hold => hold.MaterialReservationId).ToHashSet();
+        if (HoldApprovals.Any(approval => !nestHoldIds.Contains(approval.MaterialReservationId)))
+        {
+            Error = "No holds were approved: a submitted material hold is not an open hold of this nest. Check the holds below and try again.";
+            return Page();
+        }
+
+        try
+        {
+            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+            var approvals = HoldApprovals
+                .Select(approval => new ApproveReservationRequest(approval.MaterialReservationId, Convert.FromBase64String(approval.RowVersionBase64 ?? "")))
+                .ToList();
+            var result = await reservations.ApproveReservationBatchAsync(CorrelationId, approvals, userId);
+            TempData["Message"] = $"Approved {result.Count} hold{(result.Count == 1 ? "" : "s")} for nest {Nest.Name} — ready for cutting.";
+            return RedirectToPage(new { id });
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or ReservationBalanceException
+            or ReservationConcurrencyException or OperationConflictException or DbUpdateException)
+        {
+            var reason = ex is DbUpdateException
+                ? "A material hold was changed by someone else. Check the holds below and try again."
+                : ex.Message;
+            await LoadAsync(id);
+            Error = $"No holds were approved: {reason}";
+            return Page();
+        }
     }
 
     public async Task<IActionResult> OnPostRecordFoundSheetAsync(Guid id)
@@ -201,7 +274,11 @@ public class DetailsModel(
         ProgramSheets = NestHoldPlanner.Slots(sheets);
         ProgramSheetRequirements = NestHoldPlanner.Requirements(ProgramSheets);
 
+        // Read-only and untracked: a later load in the same request (after an approval is refused)
+        // shows what the database holds, and the approval service compares against current rows.
         ProgramReservations = await db.MaterialReservations
+            .AsNoTracking()
+            .Include(reservation => reservation.InventoryItem)!.ThenInclude(item => item!.MaterialSpec)
             .Include(reservation => reservation.InventoryItem)!.ThenInclude(item => item!.InventoryLocation)
             .Where(reservation => reservation.OpenNestNestId == id
                 && (reservation.Status == ReservationStatus.Proposed
@@ -210,6 +287,10 @@ public class DetailsModel(
             .OrderByDescending(reservation => reservation.CreatedAtUtc)
             .ThenByDescending(reservation => reservation.MaterialReservationId)
             .ToListAsync();
+        CutResultHoldCount = await db.MaterialReservations.CountAsync(reservation => reservation.OpenNestNestId == id
+            && (reservation.Status == ReservationStatus.ClosedConsumed
+                || reservation.Status == ReservationStatus.ClosedReturned
+                || reservation.Status == ReservationStatus.Exception));
 
         MaterialSpecs = await db.MaterialSpecs.Where(x => x.IsActive).OrderBy(x => x.DisplayName).ToListAsync();
         MaterialLocations = await ActiveMaterialSlotQuery.Create(db).ToListAsync();
@@ -256,6 +337,28 @@ public class DetailsModel(
 
     public static string RankSource(int rank) => rank == 0 ? "Exact mapping" : $"Rule choice {rank}";
 
+    /// <param name="holdCount">The nest's open holds plus its holds with a cut result.</param>
+    public static string? ReserveAgainReasonFor(int holdCount, int withCutResult, bool alreadyCut)
+    {
+        if (holdCount == 0) return alreadyCut ? "OpenNest marks this nest Has Been Cut." : null;
+        var holds = $"This nest already has {holdCount} material hold{(holdCount == 1 ? "" : "s")}";
+        if (withCutResult > 0) holds += $" ({withCutResult} with a cut result recorded)";
+        return alreadyCut ? $"{holds}, and OpenNest marks it Has Been Cut." : $"{holds}.";
+    }
+
+    public static bool AwaitsCutResult(ReservationStatus status) =>
+        status is ReservationStatus.Approved or ReservationStatus.AwaitingCloseout;
+
+    /// <summary>The one action a hold offers this user on the nest page.</summary>
+    public NestHoldAction HoldActionFor(MaterialReservation hold) => HoldAction(hold.Status, CanApproveHolds, CanRecordCutResults);
+
+    public static NestHoldAction HoldAction(ReservationStatus status, bool canApprove, bool canRecordCutResult) => status switch
+    {
+        ReservationStatus.Proposed when canApprove => new("Review approval", "/Reservations/Details", true),
+        _ when AwaitsCutResult(status) && canRecordCutResult => new("Record cut result", "/Closeout/Details", true),
+        _ => new("View hold", "/Reservations/Details", false),
+    };
+
     // Null when OpenNest has no material or thickness to key a mapping on.
     private static string? MaterialKey(OpenNestRecord nest, decimal thicknessIn) =>
         string.IsNullOrWhiteSpace(nest.Material) || thicknessIn <= 0
@@ -299,3 +402,13 @@ public class DetailsModel(
 public record ProgramSheetRequirement(decimal WidthIn, decimal LengthIn, int Quantity);
 public record ProgramSheetShortfall(decimal WidthIn, decimal LengthIn, int Quantity);
 public record CatalogMaterialGroup(string Key, string DisplayName, IReadOnlyList<MaterialSpec> Thicknesses);
+
+/// <summary>One proposed hold as "Approve all holds" posts it: its id and the row version the page showed.</summary>
+public class NestHoldApprovalInput
+{
+    public long MaterialReservationId { get; set; }
+    public string? RowVersionBase64 { get; set; }
+}
+
+/// <summary>A hold's single action on the nest page. <paramref name="IsTask"/>: the user's own next step, not just a view.</summary>
+public sealed record NestHoldAction(string Label, string Page, bool IsTask);

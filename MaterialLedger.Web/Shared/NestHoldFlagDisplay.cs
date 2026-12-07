@@ -1,10 +1,10 @@
 namespace MaterialLedger.Web.Shared;
 
-/// <summary>Text for the open-hold badge and the "Nest cut" marker. These only flag; closeout stays a user action.</summary>
+/// <summary>Text for the open-hold badge and the "Nest cut" marker. These only flag; recording the cut result stays a user action.</summary>
 public static class NestHoldFlagDisplay
 {
     public const string CutMarkerLabel = "Nest cut";
-    public const string CutMarkerTitle = "OpenNest marks this nest Has Been Cut while this hold is still open. Close it out once the cut result is known.";
+    public const string CutMarkerTitle = "OpenNest marks this nest Has Been Cut while this hold is still open. Record its cut result to finish the hold.";
     public const string StatusUnavailableNotice = "OpenNest could not be reached, so holds on cut nests are not flagged.";
 
     public static string OpenHoldBadge(int count) => count switch

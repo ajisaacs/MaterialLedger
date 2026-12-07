@@ -2,7 +2,25 @@
 @model MaterialLedger.Web.Pages.Nests.DetailsModel
 @using MaterialLedger.Data.Models
 @using MaterialLedger.Web.Shared
-@{ Layout = "Shared/_Layout"; ViewData["Title"] = "Nest"; }
+@{
+    Layout = "Shared/_Layout"; ViewData["Title"] = "Nest";
+
+    // The one "Reserve all program sheets" form. It closes the hold plan when the plan is shown and
+    // otherwise sits in the program-sheets card, so its enabled state is written once. On a nest that
+    // already has holds, or that OpenNest marks cut, it says so beside the button and asks before
+    // posting; otherwise the prompt is empty and no onsubmit is rendered, so it posts as it always did.
+    async Task ReserveProgramSheetsFormAsync()
+    {
+        if (Model.ReserveAgainNote is { } reserveAgainNote)
+        {
+            <p class="nest-reserve-again" role="note">@reserveAgainNote</p>
+        }
+        <form method="post" asp-page-handler="ReserveProgramSheets" data-confirm="@Model.ReserveAgainPrompt" onsubmit="@(Model.ReserveAgainPrompt is null ? null : "return confirm(this.dataset.confirm)")">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="button button-primary" @(Model.SheetsUnavailable || Model.AcceptedSpecs.Count == 0 || Model.ProgramSheetRequirements.Count == 0 ? "disabled" : null)>Reserve all program sheets</button>
+        </form>
+    }
+}
 
 @if (Model.Nest is null)
 {
@@ -25,6 +43,10 @@ else
             </dl>
         </header>
 
+        @if (TempData["Message"] is string message)
+        {
+            <p class="alert-success" role="status">@message</p>
+        }
         @if (Model.AlreadyCut)
         {
             <p class="warning-banner" role="alert">⚠ This program has already been cut.</p>
@@ -34,6 +56,125 @@ else
             <p class="warning-banner" role="status">OpenNest did not return sheet sizes for this nest. Holds can be created once OpenNest provides them.</p>
         }
         @if (Model.Error is not null) { <p class="form-error" role="alert">@Model.Error</p> }
+
+        @if (Model.ProgramReservations.Count > 0)
+        {
+            var proposedHolds = Model.ProposedHolds;
+            <section class="nest-panel nest-holds-panel" aria-label="Program material holds">
+                <div class="nest-panel-heading">
+                    <div><p class="eyebrow">Material Ledger</p><h2>Program material holds</h2></div>
+                    <p><span class="@NestHoldFlagDisplay.OpenHoldBadgeCss(Model.ProgramReservations.Count)">@NestHoldFlagDisplay.OpenHoldBadge(Model.ProgramReservations.Count)</span></p>
+                </div>
+                <p class="nest-stock-intro">Material holds are already placed for this program. Approve them before cutting, then record the cut result of every sheet.</p>
+                @if (Model.ShowApproveAllHolds || Model.ShowRecordCutResults)
+                {
+                    @* Rendered once, outside the desktop table and its mobile-card copy, so no input is posted twice. *@
+                    <div class="nest-holds-actions">
+                        @if (Model.ShowApproveAllHolds)
+                        {
+                            @* Without script the form posts as usual; with it, a second click cannot post it twice. *@
+                            <form method="post" asp-page-handler="ApproveAllHolds" onsubmit="this.querySelector('button[type=submit]').disabled = true">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="CorrelationId" value="@Guid.NewGuid()" />
+                                @for (var index = 0; index < proposedHolds.Count; index++)
+                                {
+                                    <input type="hidden" name="HoldApprovals[@(index)].MaterialReservationId" value="@proposedHolds[index].MaterialReservationId" />
+                                    <input type="hidden" name="HoldApprovals[@(index)].RowVersionBase64" value="@Convert.ToBase64String(proposedHolds[index].RowVersion)" />
+                                }
+                                <button type="submit" class="button button-primary" autocomplete="off">Approve all holds</button>
+                            </form>
+                            <p>Approves the @proposedHolds.Count hold@(proposedHolds.Count == 1 ? "" : "s") waiting for approval together, or none if any of them has changed.</p>
+                        }
+                        @if (Model.ShowRecordCutResults)
+                        {
+                            <a class="button button-primary" asp-page="/Closeout/Nest" asp-route-nestId="@Model.Nest.Id">Record cut results</a>
+                        }
+                    </div>
+                }
+                <table class="desktop-table nest-holds-table">
+                    <thead><tr><th>Material item</th><th>Material</th><th>Location</th><th>Workflow status</th><th>Next action</th></tr></thead>
+                    <tbody>
+                    @foreach (var hold in Model.ProgramReservations)
+                    {
+                        var workflow = ReservationWorkflowDisplay.For(hold.Status);
+                        var action = Model.HoldActionFor(hold);
+                        <tr>
+                            <td>@hold.InventoryItem?.PublicItemCode</td>
+                            <td>@hold.InventoryItem?.MaterialSpec?.DisplayName</td>
+                            <td>@hold.InventoryItem?.InventoryLocation?.LocationCode</td>
+                            <td><span class="workflow-status @workflow.CssClass">@workflow.Label</span></td>
+                            <td class="queue-action"><a class="@(action.IsTask ? "button button-secondary" : "button")" asp-page="@action.Page" asp-route-id="@hold.MaterialReservationId">@action.Label</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                <div class="mobile-card-grid mobile-card nest-holds-cards">
+                @foreach (var hold in Model.ProgramReservations)
+                {
+                    var workflow = ReservationWorkflowDisplay.For(hold.Status);
+                    var action = Model.HoldActionFor(hold);
+                    <article class="workflow-queue-card">
+                        <div class="workflow-card-header">
+                            <strong class="workflow-card-material">@hold.InventoryItem?.PublicItemCode</strong>
+                            <span class="workflow-status @workflow.CssClass">@workflow.Label</span>
+                        </div>
+                        <dl class="workflow-card-body">
+                            <dt>Material</dt><dd>@hold.InventoryItem?.MaterialSpec?.DisplayName</dd>
+                            <dt>Location</dt><dd>@hold.InventoryItem?.InventoryLocation?.LocationCode</dd>
+                        </dl>
+                        <div class="workflow-card-action">
+                            <a class="@(action.IsTask ? "button button-secondary" : "button")" asp-page="@action.Page" asp-route-id="@hold.MaterialReservationId">@action.Label</a>
+                        </div>
+                    </article>
+                }
+                </div>
+            </section>
+        }
+
+        @if (Model.ShowHoldPlan)
+        {
+            <section class="nest-stock-panel nest-plan-panel" aria-label="Hold plan">
+                <div class="nest-panel-heading"><div><p class="eyebrow">Material Ledger hold plan</p><h2>Hold plan</h2></div><p>@Model.Plan.Holds.Count of @Model.ProgramSheets.Count sheet@(Model.ProgramSheets.Count == 1 ? "" : "s") matched</p></div>
+                <p class="nest-stock-intro">Sheets OpenNest nested on a ledger item hold that item. Other sheets take an exact-size item, preferred material first.</p>
+                @if (Model.Plan.Notices.Count > 0)
+                {
+                    <ul class="nest-plan-notices" role="status">
+                        @foreach (var notice in Model.Plan.Notices) { <li>@notice</li> }
+                    </ul>
+                }
+                <div class="nest-plan-table-wrap">
+                <table class="nest-stock-table nest-plan-table">
+                    <thead><tr><th>Plate</th><th>Sheet size</th><th>Item</th><th>Material</th><th>Location</th><th>Expected drop</th></tr></thead>
+                    <tbody>
+                    @foreach (var hold in Model.Plan.Holds)
+                    {
+                        <tr>
+                            <td>@(hold.Sheet.PlateIndex is { } plate ? $"{plate + 1}" : "—")</td>
+                            <td>@MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(hold.Sheet.WidthIn, hold.Sheet.LengthIn) in</td>
+                            <td>@hold.ItemCode@(hold.HeldByCode ? " (nested on)" : "")</td>
+                            <td>@hold.MaterialSpecDisplayName @if (hold.SubstituteLabel is not null) { <span class="nest-substitute">Substitute: @hold.SubstituteLabel</span> }</td>
+                            <td>@hold.LocationCode</td>
+                            <td>@(hold.Sheet.ExpectedRemnant is { } drop ? $"{MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(drop.Width, drop.Length)} in" : "—")</td>
+                        </tr>
+                    }
+                    @foreach (var shortfall in Model.Plan.Shortfalls)
+                    {
+                        <tr class="nest-plan-short"><td>—</td><td>@MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(shortfall.WidthIn, shortfall.LengthIn) in</td><td colspan="4">@shortfall.Quantity sheet@(shortfall.Quantity == 1 ? "" : "s") short</td></tr>
+                    }
+                    </tbody>
+                </table>
+                </div>
+                @if (User.IsInRole("Programmer") || User.IsInRole("Manager"))
+                {
+                    <div class="nest-stock-actions nest-plan-action">
+                        <span>@(Model.Plan.Shortfalls.Count > 0
+                            ? "Some program sheets are short. Reserving asks you to record a found sheet first; no hold is created until every sheet is matched."
+                            : "Every hold in this plan is created together, or none is.")</span>
+                        @{ await ReserveProgramSheetsFormAsync(); }
+                    </div>
+                }
+            </section>
+        }
 
         <div class="nest-overview">
             <section class="nest-panel nest-parts-panel" aria-label="Nested parts">
@@ -149,39 +290,19 @@ else
                             </tbody>
                         </table>
                     }
-                    @if (User.IsInRole("Programmer") || User.IsInRole("Manager"))
+                    @if (!Model.ShowHoldPlan && (User.IsInRole("Programmer") || User.IsInRole("Manager")))
                     {
+                        @* With a hold plan on the page the button closes that plan instead, so the plan is read first. *@
                         <div class="nest-requirements-action">
                             @if (Model.AcceptedSpecs.Count == 0)
                             {
                                 <p>Map the OpenNest material, or give it an acceptance rule, before reserving the program sheets.</p>
                             }
-                            <form method="post" asp-page-handler="ReserveProgramSheets">
-                                @Html.AntiForgeryToken()
-                                <button type="submit" class="button button-primary" @(Model.SheetsUnavailable || Model.AcceptedSpecs.Count == 0 || Model.ProgramSheetRequirements.Count == 0 ? "disabled" : null)>Reserve all program sheets</button>
-                            </form>
+                            @{ await ReserveProgramSheetsFormAsync(); }
                         </div>
                     }
                 </section>
-                @if (Model.ProgramReservations.Count > 0)
-                {
-                    <section class="nest-reservations-card" aria-label="Program material holds">
-                        <div class="nest-card-heading"><div><p class="eyebrow">Material Ledger</p><h2>Program material holds</h2></div><p>@Model.ProgramReservations.Count active</p></div>
-                        <p class="nest-reservations-intro">Material holds are already placed for this program.</p>
-                        <ul class="nest-reservations-list">
-                        @foreach (var reservation in Model.ProgramReservations)
-                        {
-                            <li>
-                                <a asp-page="/Reservations/Details" asp-route-id="@reservation.MaterialReservationId">
-                                    <strong>@reservation.InventoryItem?.PublicItemCode</strong>
-                                    <span>@reservation.Status · @reservation.InventoryItem?.InventoryLocation?.LocationCode</span>
-                                </a>
-                            </li>
-                        }
-                        </ul>
-                    </section>
-                }
-                </aside>
+            </aside>
         </div>
 
         @if (User.IsInRole("Programmer") || User.IsInRole("Manager"))
@@ -310,42 +431,6 @@ else
                     @if (Model.ShowFoundSheetDialog) { <text>dialog.showModal();</text> }
                 })();
             </script>
-        }
-
-        @if (Model.AcceptedSpecs.Count > 0 && Model.ProgramSheets.Count > 0 && Model.ProgramReservations.Count == 0)
-        {
-            <section class="nest-stock-panel nest-plan-panel" aria-label="Hold plan">
-                <div class="nest-panel-heading"><div><p class="eyebrow">Material Ledger hold plan</p><h2>Hold plan</h2></div><p>@Model.Plan.Holds.Count of @Model.ProgramSheets.Count sheet@(Model.ProgramSheets.Count == 1 ? "" : "s") matched</p></div>
-                <p class="nest-stock-intro">Sheets OpenNest nested on a ledger item hold that item. Other sheets take an exact-size item, preferred material first.</p>
-                @if (Model.Plan.Notices.Count > 0)
-                {
-                    <ul class="nest-plan-notices" role="status">
-                        @foreach (var notice in Model.Plan.Notices) { <li>@notice</li> }
-                    </ul>
-                }
-                <div class="nest-plan-table-wrap">
-                <table class="nest-stock-table nest-plan-table">
-                    <thead><tr><th>Plate</th><th>Sheet size</th><th>Item</th><th>Material</th><th>Location</th><th>Expected drop</th></tr></thead>
-                    <tbody>
-                    @foreach (var hold in Model.Plan.Holds)
-                    {
-                        <tr>
-                            <td>@(hold.Sheet.PlateIndex is { } plate ? $"{plate + 1}" : "—")</td>
-                            <td>@MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(hold.Sheet.WidthIn, hold.Sheet.LengthIn) in</td>
-                            <td>@hold.ItemCode@(hold.HeldByCode ? " (nested on)" : "")</td>
-                            <td>@hold.MaterialSpecDisplayName @if (hold.SubstituteLabel is not null) { <span class="nest-substitute">Substitute: @hold.SubstituteLabel</span> }</td>
-                            <td>@hold.LocationCode</td>
-                            <td>@(hold.Sheet.ExpectedRemnant is { } drop ? $"{MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(drop.Width, drop.Length)} in" : "—")</td>
-                        </tr>
-                    }
-                    @foreach (var shortfall in Model.Plan.Shortfalls)
-                    {
-                        <tr class="nest-plan-short"><td>—</td><td>@MaterialLedger.Web.Pages.Nests.NestHoldPlanner.Size(shortfall.WidthIn, shortfall.LengthIn) in</td><td colspan="4">@shortfall.Quantity sheet@(shortfall.Quantity == 1 ? "" : "s") short</td></tr>
-                    }
-                    </tbody>
-                </table>
-                </div>
-            </section>
         }
 
         <section class="nest-stock-panel" aria-label="Matching on-hand material">

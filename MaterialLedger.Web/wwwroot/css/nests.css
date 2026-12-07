@@ -70,7 +70,6 @@
 .nest-panel,
 .nest-material-card,
 .nest-requirements-card,
-.nest-reservations-card,
 .nest-stock-panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -286,38 +285,6 @@
 .nest-requirements-action .button {
   width: 100%;
 }
-.nest-reservations-intro {
-  color: var(--muted);
-  font-size: 0.8rem;
-  margin: 0;
-  padding: 0.85rem 1.1rem 0;
-}
-.nest-reservations-list {
-  list-style: none;
-  margin: 0;
-  padding: 0.65rem 1.1rem 0.85rem;
-}
-.nest-reservations-list li + li {
-  border-top: 1px solid var(--line);
-}
-.nest-reservations-list a {
-  align-items: baseline;
-  color: inherit;
-  display: flex;
-  gap: 0.75rem;
-  justify-content: space-between;
-  padding: 0.7rem 0;
-  text-decoration: none;
-}
-.nest-reservations-list a:hover strong {
-  color: var(--blue-dark);
-  text-decoration: underline;
-}
-.nest-reservations-list span {
-  color: var(--muted);
-  font-size: 0.8rem;
-  text-align: right;
-}
 .nest-stock-actions {
   background: #f5f8f8;
   border-top: 1px solid var(--line);
@@ -332,6 +299,68 @@
 }
 .nest-empty {
   margin: 1rem 1.1rem;
+}
+/* The holds panel and the hold plan sit above the overview: whichever applies is the next step. */
+.nest-holds-panel,
+.nest-plan-panel {
+  margin-bottom: 1.25rem;
+}
+.nest-holds-actions {
+  align-items: center;
+  background: #f5f8f8;
+  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  margin-top: 1rem;
+  padding: 0.75rem 1.1rem;
+}
+.nest-holds-actions form,
+.nest-holds-actions button,
+.nest-holds-actions p {
+  margin: 0;
+}
+.nest-holds-actions p {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.nest-holds-table {
+  margin: 1rem 0 0;
+}
+.nest-holds-actions + .nest-holds-table {
+  margin-top: 0;
+}
+.nest-holds-cards {
+  padding: 0.85rem 1.1rem 1.1rem;
+}
+.nest-plan-action {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  justify-content: space-between;
+}
+/* Beside "Reserve all program sheets" on a nest that was already held or cut. */
+.nest-reserve-again,
+.nest-requirements-action .nest-reserve-again {
+  color: #9a4d15;
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin: 0 0 0.6rem;
+}
+.nest-plan-action .nest-reserve-again {
+  flex-basis: 100%;
+  margin: 0;
+  order: -1;
+}
+/* A second link beside "View nest" on the nest list. */
+.nest-list-action {
+  font-weight: 700;
+  margin-left: 1rem;
+}
+.nest-card-action .button + .button {
+  margin-top: 0.5rem;
 }
 @media (max-width: 900px) {
   .nest-overview {
@@ -410,6 +439,11 @@
     grid-template-columns: 1fr;
   }
   .nest-stock-actions .button {
+    width: 100%;
+  }
+  .nest-holds-actions form,
+  .nest-holds-actions .button,
+  .nest-plan-action form {
     width: 100%;
   }
 }
