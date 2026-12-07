@@ -177,6 +177,8 @@ public sealed class ReservationHoldPresentationTests
         Assert.Contains("Workflow status", page);
         Assert.Contains("Next action", page);
         Assert.Contains("Next responsible role", page);
+        Assert.Contains("Model.CanRecordCutResult", page);
+        Assert.Contains(">Record cut result</a>", page);
         Assert.Contains("<details class=\"additional-traceability\">", page);
         Assert.Contains("<summary>Additional traceability</summary>", page);
         Assert.Contains("Technical status", page);

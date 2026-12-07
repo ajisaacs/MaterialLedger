@@ -22,6 +22,9 @@ public class DetailsModel(MaterialLedgerDbContext db, IReservationService reserv
 
     public MaterialReservation? Reservation { get; set; }
     public bool CanAct { get; set; }
+    public bool CanRecordCutResult =>
+        Reservation is { Status: ReservationStatus.Approved or ReservationStatus.AwaitingCloseout }
+        && (User.IsInRole("Operator") || User.IsInRole("Manager"));
     public string? Error { get; set; }
 
     public async Task<IActionResult> OnGetAsync(long id)
@@ -35,14 +38,14 @@ public class DetailsModel(MaterialLedgerDbContext db, IReservationService reserv
     }
 
     public Task<IActionResult> OnPostApproveAsync(long id) =>
-        ExecuteActionAsync(id, userId =>
+        ExecuteActionAsync(id, "Hold approved — ready for cutting.", userId =>
             reservations.ApproveReservationAsync(CorrelationId, id, Convert.FromBase64String(ExpectedRowVersionBase64), userId));
 
     public Task<IActionResult> OnPostReleaseAsync(long id) =>
-        ExecuteActionAsync(id, userId =>
+        ExecuteActionAsync(id, "Hold released — the material is available again.", userId =>
             reservations.ReleaseReservationAsync(CorrelationId, id, Convert.FromBase64String(ExpectedRowVersionBase64), userId, ReleaseNotes));
 
-    private async Task<IActionResult> ExecuteActionAsync(long id, Func<int, Task> action)
+    private async Task<IActionResult> ExecuteActionAsync(long id, string successMessage, Func<int, Task> action)
     {
         if (!User.IsInRole("Programmer") && !User.IsInRole("Manager"))
             return Forbid();
@@ -56,11 +59,12 @@ public class DetailsModel(MaterialLedgerDbContext db, IReservationService reserv
             or ReservationConcurrencyException or OperationConflictException or DbUpdateException)
         {
             var message = ex is DbUpdateException
-                ? "This reservation was changed by someone else — refresh and try again."
+                ? "This material hold was changed by someone else — refresh and try again."
                 : ex.Message;
             return await ShowErrorAsync(id, message);
         }
 
+        TempData["HoldMessage"] = successMessage;
         return RedirectToPage("Details", new { id, Status, Equipment });
     }
 

@@ -61,7 +61,7 @@
                             }
                             else if (queueSection.Kind == ReservationQueueKind.ReadyForCutting && (User.IsInRole("Operator") || User.IsInRole("Manager")))
                             {
-                                <a class="button button-primary" asp-page="/Closeout/Index" asp-route-Status="Approved" asp-route-Equipment="@row.Reservation.Equipment">Open cut queue</a>
+                                <a class="button button-primary" asp-page="/Closeout/Details" asp-route-id="@row.Reservation.MaterialReservationId" asp-route-Status="Approved" asp-route-Equipment="@row.Reservation.Equipment">Record cut result</a>
                             }
                             else if (queueSection.Kind == ReservationQueueKind.CutResultNeeded && (User.IsInRole("Operator") || User.IsInRole("Manager")))
                             {
@@ -102,7 +102,7 @@
                         }
                         else if (queueSection.Kind == ReservationQueueKind.ReadyForCutting && (User.IsInRole("Operator") || User.IsInRole("Manager")))
                         {
-                            <a class="button button-primary" asp-page="/Closeout/Index" asp-route-Status="Approved" asp-route-Equipment="@row.Reservation.Equipment">Open cut queue</a>
+                            <a class="button button-primary" asp-page="/Closeout/Details" asp-route-id="@row.Reservation.MaterialReservationId" asp-route-Status="Approved" asp-route-Equipment="@row.Reservation.Equipment">Record cut result</a>
                         }
                         else if (queueSection.Kind == ReservationQueueKind.CutResultNeeded && (User.IsInRole("Operator") || User.IsInRole("Manager")))
                         {

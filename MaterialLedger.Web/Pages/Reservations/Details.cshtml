@@ -32,6 +32,10 @@
     <p>@Model.Reservation.InventoryItem?.PublicItemCode — @Model.Reservation.InventoryItem?.MaterialSpec?.DisplayName</p>
 </header>
 
+@if (TempData["HoldMessage"] is string holdMessage)
+{
+    <p class="alert-success" role="status">@holdMessage</p>
+}
 @if (Model.Error is not null)
 {
     <p class="form-error" role="alert">@Model.Error</p>
@@ -46,6 +50,10 @@
         <dt>Next action</dt><dd>@nextAction</dd>
         <dt>Next responsible role</dt><dd>@nextResponsibleRole</dd>
     </dl>
+    @if (Model.CanRecordCutResult)
+    {
+        <p><a class="button button-primary" asp-page="/Closeout/Details" asp-route-id="@Model.Reservation.MaterialReservationId">Record cut result</a></p>
+    }
 </section>
 
 <section aria-label="Held material">
@@ -114,7 +122,8 @@
 }
 @if (Model.CanAct && (Model.Reservation.Status == ReservationStatus.Proposed || Model.Reservation.Status == ReservationStatus.Approved))
 {
-    <form method="post" action="?handler=Release">
+    <form method="post" action="?handler=Release"
+          data-confirm="Release this hold? The material becomes available for other work." onsubmit="return confirm(this.dataset.confirm)">
         @Html.AntiForgeryToken()
         <input type="hidden" asp-for="CorrelationId" />
         <input type="hidden" name="ExpectedRowVersionBase64" value="@Convert.ToBase64String(Model.Reservation.RowVersion)" />
@@ -123,5 +132,9 @@
         <label>Release notes <input asp-for="ReleaseNotes" /></label>
         <button type="submit">Release hold</button>
     </form>
+}
+@if (Model.Reservation.OpenNestNestId is not null)
+{
+    <p><a asp-page="/Nests/Details" asp-route-id="@Model.Reservation.OpenNestNestId">Back to nest @Model.Reservation.NestName</a></p>
 }
 <p><a asp-page="Index" asp-route-Status="@Model.Status" asp-route-Equipment="@Model.Equipment">Back to material holds</a></p>

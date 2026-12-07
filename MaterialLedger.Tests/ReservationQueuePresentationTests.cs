@@ -36,6 +36,24 @@ public sealed class ReservationQueuePresentationTests
     }
 
     [Fact]
+    public void Ready_for_cutting_rows_link_straight_to_that_holds_cut_result_form_on_desktop_and_mobile()
+    {
+        var page = ReadPage("Reservations", "Index.cshtml");
+        var readyForCuttingAction = new System.Text.RegularExpressions.Regex(
+            @"queueSection\.Kind == ReservationQueueKind\.ReadyForCutting && \(User\.IsInRole\(\""Operator\""\) \|\| User\.IsInRole\(\""Manager\""\)\)\)\s*\{\s*" +
+            @"<a class=\""button button-primary\"" asp-page=\""/Closeout/Details\"" asp-route-id=\""@row\.Reservation\.MaterialReservationId\"" " +
+            @"asp-route-Status=\""Approved\"" asp-route-Equipment=\""@row\.Reservation\.Equipment\"">Record cut result</a>");
+
+        Assert.Equal(2, readyForCuttingAction.Matches(page).Count);
+        Assert.True(
+            readyForCuttingAction.Match(page).Index < page.IndexOf("mobile-card-grid mobile-card", StringComparison.Ordinal)
+            && readyForCuttingAction.Matches(page)[1].Index > page.IndexOf("mobile-card-grid mobile-card", StringComparison.Ordinal),
+            "The desktop table and the mobile card must each carry the direct link.");
+        Assert.DoesNotContain("Open cut queue", page);
+        Assert.DoesNotContain("asp-page=\"/Closeout/Index\"", page);
+    }
+
+    [Fact]
     public void Reservation_queue_preserves_status_and_equipment_query_filters()
     {
         var model = ReadPage("Reservations", "Index.cshtml.cs");
