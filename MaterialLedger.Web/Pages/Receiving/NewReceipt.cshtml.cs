@@ -1,11 +1,14 @@
 using System.Security.Claims;
 using MaterialLedger.Data;
+using MaterialLedger.Data.Idempotency;
 using MaterialLedger.Data.Models;
 using MaterialLedger.Data.Receiving;
 using MaterialLedger.Web.Authorization;
+using MaterialLedger.Web.Pages.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 
 namespace MaterialLedger.Web.Pages.Receiving;
@@ -13,12 +16,11 @@ namespace MaterialLedger.Web.Pages.Receiving;
 [Authorize(Policy = MaterialLedgerPolicies.RequireProgrammerOrManager)]
 public class NewReceiptModel(MaterialLedgerDbContext db, ReceiveMaterialService receiveMaterial) : PageModel
 {
-    [BindProperty] public long LocationId { get; set; }
+    [BindProperty] public long? LocationId { get; set; }
     [BindProperty] public Guid CorrelationId { get; set; }
     [BindProperty] public long? PoLineId { get; set; }
     [BindProperty] public long? ExistingMaterialSpecId { get; set; }
-    [BindProperty] public InventoryItemKind ItemKind { get; set; } = InventoryItemKind.FullSheetBundle;
-    [BindProperty] public decimal Quantity { get; set; }
+    [BindProperty] public decimal? Quantity { get; set; }
     [BindProperty] public decimal? UsableWidthIn { get; set; }
     [BindProperty] public decimal? UsableLengthIn { get; set; }
     [BindProperty] public ShapeClassification ShapeClassification { get; set; } = ShapeClassification.Rectangular;
@@ -31,38 +33,76 @@ public class NewReceiptModel(MaterialLedgerDbContext db, ReceiveMaterialService 
     [BindProperty] public decimal? CostPerUnit { get; set; }
     [BindProperty] public string? Notes { get; set; }
 
-    public InventoryLocation? Location { get; set; }
+    public List<SelectListItem> SlotItems { get; set; } = [];
     public PurchaseOrderLine? PurchaseOrderLine { get; set; }
     public List<MaterialSpec> AvailableSpecs { get; set; } = [];
     public List<Vendor> AvailableVendors { get; set; } = [];
     public List<VendorPart> AvailableVendorParts { get; set; } = [];
     public string? Error { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(long locationId, long? poLineId)
+    /// <summary>Open "More details" again when it holds something the person entered.</summary>
+    public bool HasMoreDetails => ShapeClassification != ShapeClassification.Rectangular || ReceiptNumber is not null || Notes is not null
+        || (PurchaseOrderLine is null && (VendorPartId is not null || CostPerUnit is not null || PostedValues.IsUnreadable(ModelState, nameof(CostPerUnit))));
+
+    public async Task<IActionResult> OnGetAsync(long? locationId, long? poLineId)
     {
-        Location = await db.InventoryLocations.FindAsync(locationId); if (Location is null) return NotFound();
+        if (locationId is not null && await db.InventoryLocations.FindAsync(locationId.Value) is null) return NotFound();
         LocationId = locationId; PoLineId = poLineId; CorrelationId = Guid.NewGuid(); await LoadOptionsAsync();
-        if (poLineId is not null) { PurchaseOrderLine = await LoadPoLineAsync(poLineId.Value); if (PurchaseOrderLine is null) return NotFound(); PopulateFromPoLine(); }
+        if (poLineId is not null)
+        {
+            PurchaseOrderLine = await LoadPoLineAsync(poLineId.Value);
+            if (PurchaseOrderLine is null) return NotFound();
+            PopulateFromPoLine();
+            Quantity = PurchaseOrderLine.QuantityOrdered - PurchaseOrderLine.QuantityReceived;
+        }
         return Page();
     }
 
     public async Task<IActionResult> OnPostAsync()
     {
-        Location = await db.InventoryLocations.FindAsync(LocationId); await LoadOptionsAsync();
+        await LoadOptionsAsync();
         if (PoLineId is not null) { PurchaseOrderLine = await LoadPoLineAsync(PoLineId.Value); if (PurchaseOrderLine is null) return NotFound(); PopulateFromPoLine(); }
-        if (ExistingMaterialSpecId is null || AvailableSpecs.All(s => s.MaterialSpecId != ExistingMaterialSpecId)) { Error = "Choose an available material and thickness from the catalog."; return Page(); }
+        Error = FindInputError();
+        if (Error is not null) return Page();
         try
         {
             var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
-            var request = new ReceiveMaterialRequest(LocationId, ExistingMaterialSpecId.Value, ItemKind, Quantity, UsableWidthIn, UsableLengthIn,
+            var itemKind = Quantity > 1 ? InventoryItemKind.FullSheetBundle : InventoryItemKind.FullSheet;
+            var request = new ReceiveMaterialRequest(LocationId!.Value, ExistingMaterialSpecId!.Value, itemKind, Quantity!.Value, UsableWidthIn, UsableLengthIn,
                 ShapeClassification, IsQuarantined, VendorId, PurchaseOrderNumber, ReceiptNumber, VendorPartId, HeatLotNumber, CostPerUnit, Notes, PoLineId);
             var result = await receiveMaterial.ReceiveMaterialAsync(CorrelationId, request, userId);
-            return RedirectToPage("Success", new { code = result.Result.PublicItemCode });
+            return RedirectToPage("Success", new { code = result.Result.PublicItemCode, locationId = LocationId, purchaseOrderId = PurchaseOrderLine?.PurchaseOrderId });
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or MaterialLedger.Data.Idempotency.OperationConflictException) { Error = ex.Message; return Page(); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OperationConflictException)
+        {
+            Error = ex is OperationConflictException
+                ? "This form was already submitted with different values — please review and resubmit."
+                : ex.Message;
+            return Page();
+        }
+    }
+
+    private string? FindInputError()
+    {
+        if (LocationId is null) return "Choose a location.";
+        // A PO line's material is fixed by the order, so it does not have to be in the current catalog.
+        if (PurchaseOrderLine is null && AvailableSpecs.All(s => s.MaterialSpecId != ExistingMaterialSpecId)) return "Choose an available material and thickness from the catalog.";
+        if (Quantity is null || Quantity < 1 || Quantity != decimal.Truncate(Quantity.Value)) return "Quantity must be a whole number of at least 1.";
+        if (string.IsNullOrWhiteSpace(PurchaseOrderNumber)) return "Enter the PO number.";
+        // With a PO line these come from the order, whatever was posted.
+        return PurchaseOrderLine is not null ? null : PostedValues.FirstNumberError(ModelState, "",
+            (nameof(UsableWidthIn), "Usable width"), (nameof(UsableLengthIn), "Usable length"), (nameof(CostPerUnit), "Cost per unit"));
     }
 
     private void PopulateFromPoLine() { var line=PurchaseOrderLine!; ExistingMaterialSpecId=line.MaterialSpecId; VendorId=line.PurchaseOrder!.VendorId; PurchaseOrderNumber=line.PurchaseOrder.PurchaseOrderNumber; VendorPartId=line.VendorPartId; CostPerUnit=line.UnitPrice; UsableWidthIn=line.UsableWidthIn; UsableLengthIn=line.UsableLengthIn; }
-    private Task<PurchaseOrderLine?> LoadPoLineAsync(long id) => db.PurchaseOrderLines.Include(x=>x.PurchaseOrder).ThenInclude(x=>x!.Vendor).Include(x=>x.VendorPart).SingleOrDefaultAsync(x=>x.PurchaseOrderLineId==id);
-    private async Task LoadOptionsAsync() { AvailableSpecs=await db.MaterialSpecs.AsNoTracking().Where(x=>x.IsActive).OrderBy(x=>x.MaterialFamily).ThenBy(x=>x.Grade).ThenBy(x=>x.Finish).ThenBy(x=>x.ThicknessIn).ToListAsync(); AvailableVendors=await db.Vendors.AsNoTracking().Where(x=>x.IsActive).OrderBy(x=>x.Name).ToListAsync(); AvailableVendorParts=await db.VendorParts.AsNoTracking().Where(x=>x.IsActive).OrderBy(x=>x.VendorId).ThenBy(x=>x.PartNumber).ToListAsync(); }
+    private Task<PurchaseOrderLine?> LoadPoLineAsync(long id) => db.PurchaseOrderLines.AsNoTracking().Include(x=>x.MaterialSpec).Include(x=>x.PurchaseOrder).ThenInclude(x=>x!.Vendor).Include(x=>x.VendorPart).SingleOrDefaultAsync(x=>x.PurchaseOrderLineId==id);
+    private async Task LoadOptionsAsync()
+    {
+        SlotItems = SlotOptions.Create(await ActiveMaterialSlotQuery.Create(db).AsNoTracking().ToListAsync());
+        if (LocationId is not null)
+            SlotItems = SlotOptions.Including(SlotItems, LocationId, await db.InventoryLocations.Where(x => x.InventoryLocationId == LocationId).Select(x => x.LocationCode).SingleOrDefaultAsync());
+        AvailableSpecs=await db.MaterialSpecs.AsNoTracking().Where(x=>x.IsActive).OrderBy(x=>x.MaterialFamily).ThenBy(x=>x.Grade).ThenBy(x=>x.Finish).ThenBy(x=>x.ThicknessIn).ToListAsync();
+        AvailableVendors=await db.Vendors.AsNoTracking().Where(x=>x.IsActive).OrderBy(x=>x.Name).ToListAsync();
+        AvailableVendorParts=await db.VendorParts.AsNoTracking().Where(x=>x.IsActive).OrderBy(x=>x.VendorId).ThenBy(x=>x.PartNumber).ToListAsync();
+    }
 }

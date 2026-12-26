@@ -27,12 +27,13 @@ public sealed class ReceivingEntryPresentationTests
     }
 
     [Fact]
-    public void Receiving_location_picker_is_limited_to_delivery_receipt()
+    public void Receiving_entry_page_is_limited_to_delivery_receipt()
     {
         var page = ReadPage("Receiving", "SelectLocation.cshtml");
 
         Assert.Contains("Receive delivery", page);
-        Assert.Contains("Receive delivery here", page);
+        Assert.Contains("asp-page=\"/PurchaseOrders/ReceiveAll\"", page);
+        Assert.Contains("asp-page=\"NewReceipt\"", page);
         Assert.DoesNotContain("Record opening balance", page);
         Assert.DoesNotContain("Count material", page);
     }

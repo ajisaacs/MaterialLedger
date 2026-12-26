@@ -36,7 +36,7 @@
             <td>
                 @if (line.Status is PurchaseOrderLineStatus.Open or PurchaseOrderLineStatus.PartiallyReceived)
                 {
-                    <a asp-page="/Receiving/SelectLocation" asp-route-poLineId="@line.PurchaseOrderLineId">Receive</a>
+                    <a asp-page="/Receiving/NewReceipt" asp-route-poLineId="@line.PurchaseOrderLineId">Receive</a>
                     <form action="/PurchaseOrders/Details/@Model.Order.PurchaseOrderId?handler=CancelLine&amp;lineId=@line.PurchaseOrderLineId" method="post">
                         @Html.AntiForgeryToken()
                         <input type="hidden" asp-for="CorrelationId" />

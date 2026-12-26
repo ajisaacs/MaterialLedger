@@ -1,19 +1,35 @@
 @page
 @model MaterialLedger.Web.Pages.Receiving.SelectLocationModel
+@using MaterialLedger.Web.Shared
 @{ Layout = "Shared/_Layout"; ViewData["Title"] = "Receive delivery"; }
 
-<h1>Receive delivery</h1>
-<p>Choose the confirmed rack slot where this vendor delivery will be received.</p>
-<table>
-    <thead><tr><th>Rack</th><th>Slot</th><th></th></tr></thead>
-    <tbody>
-    @foreach (var slot in Model.ConfirmedSlots)
+<header class="page-heading">
+    <p class="eyebrow">Receiving</p>
+    <h1>Receive delivery</h1>
+</header>
+
+<h2>Open purchase orders</h2>
+@if (Model.OpenOrders.Count == 0)
+{
+    <p class="empty-state">No purchase order is waiting for material.</p>
+}
+else
+{
+    <div class="po-line-list">
+    @foreach (var order in Model.OpenOrders)
     {
-        <tr>
-            <td>@slot.ParentInventoryLocation?.DisplayName</td>
-            <td>@slot.LocationCode</td>
-            <td><a asp-page="NewReceipt" asp-route-locationId="@slot.InventoryLocationId" asp-route-poLineId="@Model.PoLineId">Receive delivery here</a></td>
-        </tr>
+        <div class="po-line-card receive-order">
+            <div>
+                <strong>@order.PurchaseOrderNumber — @order.VendorName</strong>
+                <small>@DisplayFormat.Quantity(order.QuantityRemaining) left to receive@(order.OrderDate is null ? "" : $", ordered {order.OrderDate:d}")</small>
+                <small>@order.Materials</small>
+            </div>
+            <a class="button button-primary" asp-page="/PurchaseOrders/ReceiveAll" asp-route-id="@order.PurchaseOrderId">Receive<span class="visually-hidden"> @order.PurchaseOrderNumber</span></a>
+        </div>
     }
-    </tbody>
-</table>
+    </div>
+}
+
+<h2 class="receive-other">Not on the list?</h2>
+<p>Receive one material at a time when the order was never entered here.</p>
+<p><a class="button button-secondary" asp-page="NewReceipt">Receive without a purchase order on file</a></p>

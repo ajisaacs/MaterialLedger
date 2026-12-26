@@ -1,7 +1,15 @@
 @* MaterialLedger.Web/Pages/Receiving/Success.cshtml *@
 @page
 @model MaterialLedger.Web.Pages.Receiving.SuccessModel
-@{ Layout = "Shared/_Layout"; }
+@{ Layout = "Shared/_Layout"; ViewData["Title"] = "Material received"; }
 <h1>Material received</h1>
-<p>Item code: <strong>@Model.Code</strong></p>
+<p>Item code: <strong>@Model.Code</strong>@if (Model.LocationCode is not null) { <text> in slot <strong>@Model.LocationCode</strong></text> }</p>
+@if (Model.PurchaseOrderNumber is not null)
+{
+    <p><a class="button button-primary" asp-page="/PurchaseOrders/Details" asp-route-id="@Model.PurchaseOrderId">Back to order @Model.PurchaseOrderNumber</a></p>
+}
+@if (Model.LocationCode is not null)
+{
+    <p><a class="button button-secondary" asp-page="/Receiving/NewReceipt" asp-route-locationId="@Model.LocationId">Receive another into @Model.LocationCode</a></p>
+}
 <p><a asp-page="/Receiving/SelectLocation">Receive another delivery</a></p>
