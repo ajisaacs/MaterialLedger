@@ -78,6 +78,7 @@ public sealed class ReceivingPageTests(SqlServerTestDatabaseFixture fixture) : I
     [InlineData("Quantity", "abc", "Quantity must be a whole number of at least 1.")]
     [InlineData("Quantity", "", "Quantity must be a whole number of at least 1.")]
     [InlineData("UsableWidthIn", "wide", "Usable width must be a number.")]
+    [InlineData("UsableWidthIn", "48", "Enter both a width and a length")]
     [InlineData("CostPerUnit", "five", "Cost per unit must be a number.")]
     [InlineData("PurchaseOrderNumber", "", "Enter the PO number.")]
     public async Task Missing_or_unreadable_value_is_reported_and_the_form_is_kept(string field, string value, string message)
@@ -145,6 +146,61 @@ public sealed class ReceivingPageTests(SqlServerTestDatabaseFixture fixture) : I
         var success = await client.GetStringAsync(response.Headers.Location);
         Assert.Contains($"href=\"/PurchaseOrders/Details/{order.PurchaseOrderId}\"", success);
         Assert.Contains($"href=\"/Receiving/NewReceipt?locationId={seed.SlotB.InventoryLocationId}\"", success);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(48)] // half a size, as older orders could have
+    public async Task Size_and_cost_missing_from_the_order_can_be_entered_when_its_line_is_received(int? orderedWidth)
+    {
+        await using var db = fixture.CreateContext();
+        var seed = await ReceivingSeed.CreateAsync(db);
+        var order = await seed.AddOrderAsync(db, 3m);
+        (order.Lines[0].UsableWidthIn, order.Lines[0].UsableLengthIn, order.Lines[0].UnitPrice) = (orderedWidth, null, null);
+        await db.SaveChangesAsync();
+        await using var app = new SqlHostedPages(fixture);
+        using var client = app.CreateClientFor(seed.UserId);
+
+        if (orderedWidth is not null)
+        {
+            var all = new RenderedForm(await client.GetStringAsync($"/PurchaseOrders/ReceiveAll/{order.PurchaseOrderId}"), "receive-form");
+            all["DefaultLocationId"] = seed.SlotA.InventoryLocationId.ToString();
+            var refused = await all.PostAsync(client, $"/PurchaseOrders/ReceiveAll/{order.PurchaseOrderId}");
+            Assert.Contains("only part of this size", await refused.Content.ReadAsStringAsync());
+            Assert.Empty(await ItemsAsync(seed.SpecId));
+        }
+
+        var url = $"{FormUrl}?poLineId={order.Lines[0].PurchaseOrderLineId}";
+        var form = new RenderedForm(await client.GetStringAsync(url), "receive-form");
+        form["LocationId"] = seed.SlotA.InventoryLocationId.ToString();
+        form["UsableWidthIn"] = "60";
+        form["UsableLengthIn"] = "120";
+        form["CostPerUnit"] = "7.5";
+
+        Assert.Equal(HttpStatusCode.Redirect, (await form.PostAsync(client, url)).StatusCode);
+
+        var item = Assert.Single(await ItemsAsync(seed.SpecId));
+        Assert.Equal((60m, 120m, 7.5m), (item.UsableWidthIn, item.UsableLengthIn, item.SheetLot!.CostPerUnit));
+    }
+
+    [Fact]
+    public async Task Stock_already_saved_with_half_a_size_can_still_be_listed_and_opened()
+    {
+        await using var db = fixture.CreateContext();
+        var seed = await ReceivingSeed.CreateAsync(db);
+        var item = new InventoryItem
+        {
+            PublicItemCode = $"T-{Guid.NewGuid():N}"[..20], MaterialSpecId = seed.SpecId, InventoryLocationId = seed.SlotA.InventoryLocationId, ItemKind = InventoryItemKind.FullSheet,
+            Status = InventoryItemStatus.Available, QuantityOnHand = 1, UsableWidthIn = 48, ShapeClassification = ShapeClassification.Rectangular,
+            LastObservedAtUtc = DateTime.UtcNow, LastObservedBy = seed.UserId
+        };
+        db.InventoryItems.Add(item);
+        await db.SaveChangesAsync();
+        await using var app = new SqlHostedPages(fixture);
+        using var client = app.CreateClientFor(seed.UserId);
+
+        Assert.Contains(item.PublicItemCode, await client.GetStringAsync($"/Inventory/Search?Q={item.PublicItemCode}"));
+        Assert.Contains(item.PublicItemCode, await client.GetStringAsync($"/Inventory/Details/{item.InventoryItemId}"));
     }
 
     private static RenderedForm FillWithoutOrder(string html, ReceivingSeed seed, string quantity)

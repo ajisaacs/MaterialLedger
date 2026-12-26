@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MaterialLedger.Data.Idempotency;
+using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -265,6 +266,8 @@ public class PurchaseOrderService(MaterialLedgerDbContext db, OperationLogGuard 
         {
             if (line.QuantityOrdered < 1 || line.QuantityOrdered != decimal.Truncate(line.QuantityOrdered))
                 throw new ArgumentException("Each line's ordered quantity must be a whole number of at least 1.", nameof(request));
+            if (!SheetSize.IsValid(line.UsableWidthIn, line.UsableLengthIn))
+                throw new ArgumentException(SheetSize.Error);
             if (line.VendorDescription?.Length > 200)
                 throw new ArgumentException("Vendor description cannot exceed 200 characters.", nameof(request));
         }

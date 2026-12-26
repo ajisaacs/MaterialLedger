@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MaterialLedger.Data.Idempotency;
+using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -212,6 +213,8 @@ public class ReceiveMaterialService(MaterialLedgerDbContext db, OperationLogGuar
             throw new ArgumentException("ReceiveMaterial only accepts full sheets or bundles, not drops.", nameof(request));
         if (request.Quantity < 1 || request.Quantity != decimal.Truncate(request.Quantity))
             throw new ArgumentException("Received quantity must be a whole number of at least 1 sheet.", nameof(request));
+        if (!SheetSize.IsValid(request.UsableWidthIn, request.UsableLengthIn))
+            throw new ArgumentException(SheetSize.Error);
         if (string.IsNullOrWhiteSpace(request.PurchaseOrderNumber))
             throw new ArgumentException("A purchase order number is required to receive material.", nameof(request));
     }

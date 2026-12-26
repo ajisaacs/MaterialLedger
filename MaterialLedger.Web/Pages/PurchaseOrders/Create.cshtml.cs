@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MaterialLedger.Data;
 using MaterialLedger.Data.Idempotency;
+using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using MaterialLedger.Data.PurchaseOrders;
 using MaterialLedger.Data.Vendors;
@@ -95,6 +96,7 @@ public class CreateModel(MaterialLedgerDbContext db, PurchaseOrderService purcha
             if (line.ExistingMaterialSpecId is null) return $"Line {i + 1}: Choose a material and thickness.";
             if (line.QuantityOrdered is null || line.QuantityOrdered < 1 || line.QuantityOrdered != decimal.Truncate(line.QuantityOrdered.Value))
                 return $"Line {i + 1}: Quantity must be a whole number of at least 1.";
+            if (!SheetSize.IsValid(line.UsableWidthIn, line.UsableLengthIn)) return $"Line {i + 1}: {SheetSize.Error}";
         }
         return Lines.All(x => x.IsBlank) ? "Choose a material and enter a quantity on at least one line." : null;
     }

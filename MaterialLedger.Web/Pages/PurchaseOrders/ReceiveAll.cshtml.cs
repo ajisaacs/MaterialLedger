@@ -2,6 +2,7 @@
 using System.Security.Claims;
 using MaterialLedger.Data;
 using MaterialLedger.Data.Idempotency;
+using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using MaterialLedger.Data.PurchaseOrders;
 using MaterialLedger.Data.Receiving;
@@ -104,6 +105,12 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
                 continue;
             }
 
+            if (!SheetSize.IsValid(line.UsableWidthIn, line.UsableLengthIn))
+            {
+                row.Error = "The order has only part of this size. Go back to the order and choose Receive on this line to enter it.";
+                continue;
+            }
+
             // Each row stands alone: nothing left over from a row that failed may be saved with this one.
             db.ChangeTracker.Clear();
             try
@@ -111,7 +118,7 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
                 var request = new ReceiveMaterialRequest(
                     InventoryLocationId: row.LocationId.Value,
                     MaterialSpecId: line.MaterialSpecId,
-                    ItemKind: InventoryItemKind.FullSheetBundle,
+                    ItemKind: row.Quantity > 1 ? InventoryItemKind.FullSheetBundle : InventoryItemKind.FullSheet,
                     Quantity: row.Quantity,
                     UsableWidthIn: line.UsableWidthIn,
                     UsableLengthIn: line.UsableLengthIn,

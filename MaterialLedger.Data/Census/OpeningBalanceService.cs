@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MaterialLedger.Data.Idempotency;
+using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -119,8 +120,8 @@ public class OpeningBalanceService(MaterialLedgerDbContext db, OperationLogGuard
 
     private static void Validate(OpeningBalanceRequest request)
     {
-        if ((request.UsableWidthIn is null) != (request.UsableLengthIn is null) || request.UsableWidthIn <= 0 || request.UsableLengthIn <= 0)
-            throw new ArgumentException("Enter both a width and a length greater than zero, or leave both blank for a full sheet.");
+        if (!SheetSize.IsValid(request.UsableWidthIn, request.UsableLengthIn))
+            throw new ArgumentException(SheetSize.Error);
         if (request.ItemKind == InventoryItemKind.Drop)
         {
             if (request.Quantity != 1)

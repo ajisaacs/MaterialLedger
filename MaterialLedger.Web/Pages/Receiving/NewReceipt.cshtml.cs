@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MaterialLedger.Data;
 using MaterialLedger.Data.Idempotency;
+using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using MaterialLedger.Data.Receiving;
 using MaterialLedger.Web.Authorization;
@@ -40,9 +41,13 @@ public class NewReceiptModel(MaterialLedgerDbContext db, ReceiveMaterialService 
     public List<VendorPart> AvailableVendorParts { get; set; } = [];
     public string? Error { get; set; }
 
+    /// <summary>A size or cost that is missing from the order can be entered here; one that is on it is locked.</summary>
+    public bool OrderHasSize => PurchaseOrderLine is { UsableWidthIn: not null, UsableLengthIn: not null };
+
     /// <summary>Open "More details" again when it holds something the person entered.</summary>
     public bool HasMoreDetails => ShapeClassification != ShapeClassification.Rectangular || ReceiptNumber is not null || Notes is not null
-        || (PurchaseOrderLine is null && (VendorPartId is not null || CostPerUnit is not null || PostedValues.IsUnreadable(ModelState, nameof(CostPerUnit))));
+        || (PurchaseOrderLine is null && VendorPartId is not null)
+        || (PurchaseOrderLine?.UnitPrice is null && (CostPerUnit is not null || PostedValues.IsUnreadable(ModelState, nameof(CostPerUnit))));
 
     public async Task<IActionResult> OnGetAsync(long? locationId, long? poLineId)
     {
@@ -89,12 +94,13 @@ public class NewReceiptModel(MaterialLedgerDbContext db, ReceiveMaterialService 
         if (PurchaseOrderLine is null && AvailableSpecs.All(s => s.MaterialSpecId != ExistingMaterialSpecId)) return "Choose an available material and thickness from the catalog.";
         if (Quantity is null || Quantity < 1 || Quantity != decimal.Truncate(Quantity.Value)) return "Quantity must be a whole number of at least 1.";
         if (string.IsNullOrWhiteSpace(PurchaseOrderNumber)) return "Enter the PO number.";
-        // With a PO line these come from the order, whatever was posted.
-        return PurchaseOrderLine is not null ? null : PostedValues.FirstNumberError(ModelState, "",
-            (nameof(UsableWidthIn), "Usable width"), (nameof(UsableLengthIn), "Usable length"), (nameof(CostPerUnit), "Cost per unit"));
+        // Values on the order replace whatever was posted.
+        var unreadable = OrderHasSize ? null : PostedValues.FirstNumberError(ModelState, "", (nameof(UsableWidthIn), "Usable width"), (nameof(UsableLengthIn), "Usable length"));
+        if (PurchaseOrderLine?.UnitPrice is null) unreadable ??= PostedValues.FirstNumberError(ModelState, "", (nameof(CostPerUnit), "Cost per unit"));
+        return unreadable ?? (SheetSize.IsValid(UsableWidthIn, UsableLengthIn) ? null : SheetSize.Error);
     }
 
-    private void PopulateFromPoLine() { var line=PurchaseOrderLine!; ExistingMaterialSpecId=line.MaterialSpecId; VendorId=line.PurchaseOrder!.VendorId; PurchaseOrderNumber=line.PurchaseOrder.PurchaseOrderNumber; VendorPartId=line.VendorPartId; CostPerUnit=line.UnitPrice; UsableWidthIn=line.UsableWidthIn; UsableLengthIn=line.UsableLengthIn; }
+    private void PopulateFromPoLine() { var line=PurchaseOrderLine!; ExistingMaterialSpecId=line.MaterialSpecId; VendorId=line.PurchaseOrder!.VendorId; PurchaseOrderNumber=line.PurchaseOrder.PurchaseOrderNumber; VendorPartId=line.VendorPartId; CostPerUnit=line.UnitPrice ?? CostPerUnit; if (OrderHasSize) { UsableWidthIn=line.UsableWidthIn; UsableLengthIn=line.UsableLengthIn; } }
     private Task<PurchaseOrderLine?> LoadPoLineAsync(long id) => db.PurchaseOrderLines.AsNoTracking().Include(x=>x.MaterialSpec).Include(x=>x.PurchaseOrder).ThenInclude(x=>x!.Vendor).Include(x=>x.VendorPart).SingleOrDefaultAsync(x=>x.PurchaseOrderLineId==id);
     private async Task LoadOptionsAsync()
     {
