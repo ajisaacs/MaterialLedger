@@ -1,5 +1,65 @@
 @page
 @model MaterialLedger.Web.Pages.Vendors.IndexModel
 @{ Layout = "Shared/_Layout"; ViewData["Title"] = "Vendors"; }
-<header class="page-heading"><p class="eyebrow">Inventory setup</p><h1>Vendors</h1>@if (User.IsInRole("Programmer") || User.IsInRole("Manager")) { <p><a asp-page="Create">Add vendor →</a></p> }</header>
+
+<section class="control-header">
+    <div>
+        <p class="eyebrow">Inventory setup</p>
+        <h1>Vendors</h1>
+    </div>
+    @if (Model.CanAdd)
+    {
+        <div class="control-header-actions">
+            <button class="button button-primary" type="button" onclick="openAddVendor()">Add vendor</button>
+        </div>
+    }
+</section>
+
+@if (TempData["VendorMessage"] is string message)
+{
+    <p class="alert-success" role="status">@message</p>
+}
+
+@if (Model.CanAdd)
+{
+    <dialog id="add-vendor-dialog" class="sheet-entry-dialog" aria-labelledby="add-vendor-title">
+        <div class="dialog-heading">
+            <div>
+                <h2 id="add-vendor-title">Add vendor</h2>
+            </div>
+            <form method="dialog"><button class="dialog-close" type="submit" aria-label="Close add vendor">×</button></form>
+        </div>
+        @if (Model.Error is not null)
+        {
+            <p id="add-vendor-error" class="form-error" role="alert">@Model.Error</p>
+        }
+        <form method="post" class="add-vendor-form">
+            <fieldset>
+                <label>Name <input asp-for="Input.Name" maxlength="200" required /></label>
+                <label>Contact name <input asp-for="Input.ContactName" maxlength="200" /></label>
+                <label>Email <input asp-for="Input.ContactEmail" maxlength="320" /></label>
+                <label>Phone <input asp-for="Input.ContactPhone" maxlength="50" /></label>
+                <label>Notes <textarea asp-for="Input.Notes" maxlength="1000"></textarea></label>
+            </fieldset>
+            <div class="dialog-actions"><button type="submit">Add vendor</button><button type="button" class="button-secondary" onclick="document.getElementById('add-vendor-dialog').close()">Cancel</button></div>
+        </form>
+    </dialog>
+    <script>
+        function openAddVendor() {
+            document.querySelectorAll('.add-vendor-form :is(input:not([type=hidden]), textarea)').forEach(field => field.value = '');
+            document.getElementById('add-vendor-error')?.remove();
+            showAddVendor();
+        }
+
+        function showAddVendor() {
+            document.getElementById('add-vendor-dialog').showModal();
+            document.getElementById('Input_Name').focus();
+        }
+    </script>
+    @if (Model.Error is not null)
+    {
+        <script>document.addEventListener('DOMContentLoaded', showAddVendor);</script>
+    }
+}
+
 <table><thead><tr><th>Vendor</th><th>Contact</th><th>Status</th></tr></thead><tbody>@foreach (var vendor in Model.Vendors) { <tr><td><a asp-page="Details" asp-route-id="@vendor.VendorId">@vendor.Name</a></td><td>@(vendor.ContactName ?? vendor.ContactEmail ?? vendor.ContactPhone ?? "—")</td><td>@(vendor.IsActive ? "Active" : "Inactive")</td></tr> }</tbody></table>

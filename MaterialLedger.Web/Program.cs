@@ -149,6 +149,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapMaterialLedgerApi(app.Environment);
 app.MapRazorPages();
+// The separate add page became a dialog on the vendor list; old bookmarks land there.
+app.MapGet("/Vendors/Create", () => Results.Redirect("/Vendors"));
 app.MapStockApi();
 app.Run();
 
