@@ -63,7 +63,7 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
         ValidateNestReference(request);
         var payloadHash = HashPayload(request);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await using var transaction = await SerializableTransaction.BeginOrJoinAsync(db);
 
         var outcome = await operationLog.CheckAsync(correlationId, "CreateReservation", payloadHash, createdBy);
         if (outcome.Kind == OperationLogOutcomeKind.Replay)

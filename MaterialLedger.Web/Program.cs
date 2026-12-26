@@ -67,6 +67,13 @@ builder.Services.AddScoped<MaterialLedger.Data.Reservations.IReservationService>
 builder.Services.AddScoped(sp => new MaterialLedger.Data.Closeout.CloseoutService(
     sp.GetRequiredService<MaterialLedger.Data.MaterialLedgerDbContext>(),
     sp.GetRequiredService<MaterialLedger.Data.Idempotency.OperationLogGuard>()));
+builder.Services.AddScoped(sp => new MaterialLedger.Data.Closeout.DirectUseService(
+    sp.GetRequiredService<MaterialLedger.Data.MaterialLedgerDbContext>(),
+    sp.GetRequiredService<MaterialLedger.Data.Idempotency.OperationLogGuard>(),
+    sp.GetRequiredService<MaterialLedger.Data.Reservations.ReservationService>(),
+    sp.GetRequiredService<MaterialLedger.Data.Closeout.CloseoutService>(),
+    sp.GetRequiredService<MaterialLedger.Data.Inventory.InventoryAdjustmentService>(),
+    builder.Configuration.GetValue("ReservationFreshnessThresholdDays", 90)));
 builder.Services.AddScoped<MaterialLedger.Data.Closeout.ICloseoutService>(sp =>
     sp.GetRequiredService<MaterialLedger.Data.Closeout.CloseoutService>());
 builder.Services.AddScoped(sp => new MaterialLedger.Data.Exceptions.MaterialExceptionService(

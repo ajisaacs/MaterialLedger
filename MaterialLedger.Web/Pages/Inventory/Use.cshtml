@@ -1,0 +1,98 @@
+@page "{id:long}"
+@model MaterialLedger.Web.Pages.Inventory.UseModel
+@using MaterialLedger.Data.Models
+@using MaterialLedger.Web.Shared
+@{
+    Layout = "Shared/_Layout"; ViewData["Title"] = "Use this sheet";
+    var item = Model.Item!;
+}
+<section class="closeout-detail use-stock">
+    <p class="eyebrow">@item.LocationCode</p>
+    <h1>Use @item.PublicItemCode</h1>
+    <p>@item.MaterialSpecDisplayName@(item.UsableWidthIn is { } w && item.UsableLengthIn is { } l ? $", {DisplayFormat.Quantity(w)} × {DisplayFormat.Quantity(l)} in" : "")</p>
+
+    @if (Model.Error is not null)
+    {
+        <p class="form-error" role="alert">@Model.Error</p>
+    }
+
+    <form method="post" action="/Inventory/Use/@item.InventoryItemId" class="closeout-decision" onsubmit="this.querySelector('button[type=submit]').disabled = true">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="CorrelationId" value="@Model.CorrelationId" />
+        <input type="hidden" name="ExpectedRowVersionBase64" value="@Model.ExpectedRowVersionBase64" />
+
+        @if (item.ItemKind == InventoryItemKind.FullSheetBundle)
+        {
+            <label>Sheets used (@DisplayFormat.Quantity(item.AvailableQuantity) free)
+                <input name="Quantity" type="number" min="1" max="@DisplayFormat.Quantity(item.AvailableQuantity)" step="1" inputmode="numeric" value="@Model.Quantity" required />
+            </label>
+        }
+        else
+        {
+            <input type="hidden" name="Quantity" value="1" />
+        }
+
+        <fieldset>
+            <legend>What is left?</legend>
+            <div class="outcome-options">
+                <label class="outcome-option" for="outcome-consumed">
+                    <input id="outcome-consumed" type="radio" name="Outcome" value="AllConsumed" required checked="@(Model.Outcome == ProductionConsumptionOutcome.AllConsumed)" />
+                    <span><strong>Nothing usable</strong><small>All used, or only scrap is left.</small></span>
+                </label>
+                <label class="outcome-option" for="outcome-drop">
+                    <input id="outcome-drop" type="radio" name="Outcome" value="UsableDropCreated" required checked="@(Model.Outcome == ProductionConsumptionOutcome.UsableDropCreated)" />
+                    <span><strong>A usable drop</strong><small>Measure it and say where you put it.</small></span>
+                </label>
+            </div>
+        </fieldset>
+
+        <fieldset class="closeout-drop-fields">
+            <legend>Drops</legend>
+            <div id="drop-list">
+                @for (var i = 0; i < Model.Drops.Count; i++)
+                {
+                    var drop = Model.Drops[i];
+                    <div class="remnant-entry">
+                        <label>Width (in) <input name="Drops[@i].MeasuredUsableWidthIn" type="number" min="0.001" step="0.001" inputmode="decimal" value="@(drop.MeasuredUsableWidthIn is { } width ? DisplayFormat.Quantity(width) : null)" /></label>
+                        <label>Length (in) <input name="Drops[@i].MeasuredUsableLengthIn" type="number" min="0.001" step="0.001" inputmode="decimal" value="@(drop.MeasuredUsableLengthIn is { } length ? DisplayFormat.Quantity(length) : null)" /></label>
+                        <label>Slot
+                            <select name="Drops[@i].DestinationLocationId">
+                                <option value="">Choose slot</option>
+                                @foreach (var rack in Model.DropSlots.GroupBy(x => x.ParentInventoryLocation!.DisplayName))
+                                {
+                                    <optgroup label="@rack.Key">
+                                        @foreach (var slot in rack) { <option value="@slot.InventoryLocationId" selected="@(slot.InventoryLocationId == drop.DestinationLocationId)">@slot.LocationCode</option> }
+                                    </optgroup>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                }
+            </div>
+            <button id="add-drop" type="button" class="button button-secondary">Add another drop</button>
+        </fieldset>
+
+        <label>Job or drawing (optional) <input name="WorkReference" maxlength="100" autocomplete="off" value="@Model.WorkReference" /></label>
+        <label>Equipment (optional)
+            <select name="Equipment">
+                <option value="">Not set</option>
+                @foreach (var equipment in Enum.GetValues<ReservationEquipment>()) { <option value="@equipment" selected="@(equipment == Model.Equipment)">@equipment</option> }
+            </select>
+        </label>
+        <label>Notes (optional) <input name="Notes" maxlength="1000" autocomplete="off" value="@Model.Notes" /></label>
+        <button type="submit" class="button button-primary">Record use</button>
+    </form>
+</section>
+<p><a asp-page="Details" asp-route-id="@item.InventoryItemId">Back to item</a></p>
+<script>
+    document.getElementById("add-drop").addEventListener("click", () => {
+        const list = document.getElementById("drop-list");
+        const index = list.children.length;
+        const entry = list.children[0].cloneNode(true);
+        entry.querySelectorAll("[name]").forEach(input => {
+            input.name = input.name.replace(/\[\d+\]/, `[${index}]`);
+            input.value = "";
+        });
+        list.appendChild(entry);
+    });
+</script>

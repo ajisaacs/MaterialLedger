@@ -68,6 +68,10 @@
             {
                 <a class="button button-primary" asp-page="/Reservations/Create" asp-route-inventoryItemId="@Model.Item.InventoryItemId">Hold for work</a>
             }
+            @if (Model.CanRecordUse && UseModel.CanUse(Model.Item))
+            {
+                <a class="button @(canHold ? "button-secondary" : "button-primary")" asp-page="Use" asp-route-id="@Model.Item.InventoryItemId">Use this sheet</a>
+            }
             <partial name="_StillHereButton" model="Model.Item.InventoryItemId" />
             @if (quarantined && Model.CanCorrect)
             {

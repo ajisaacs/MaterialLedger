@@ -40,6 +40,7 @@ public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
     public InventoryFilterOptions FilterOptions { get; private set; } = new([], [], [], [], [], []);
     public List<InventoryItemSummary> Results { get; set; } = [];
     public bool CanReserve { get; set; }
+    public bool CanRecordUse => User.IsInRole("Operator") || User.IsInRole("Manager");
     /// <summary>Items that match everything but are left out because nobody has confirmed them lately.</summary>
     public int HiddenStaleCount { get; private set; }
 

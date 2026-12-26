@@ -82,3 +82,11 @@
   .rack-slots td { border-bottom: 0; white-space: normal; }
   .rack-slots td:first-child { font-weight: 600; padding-bottom: 0; }
 }
+.use-stock button[type="submit"] { display: flex; margin-top: 0.8rem; }
+@media (max-width: 720px) {
+  .use-stock .remnant-entry { display: grid; gap: 0 0.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .use-stock .remnant-entry label { margin-right: 0; }
+  .use-stock .remnant-entry label:last-child { grid-column: 1 / -1; }
+  .use-stock .remnant-entry :is(input, select) { width: 100%; }
+  .use-stock button[type="submit"] { width: 100%; }
+}

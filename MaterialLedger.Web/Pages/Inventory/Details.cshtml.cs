@@ -33,6 +33,7 @@ public class DetailsModel(InventoryQueryService inventoryQuery, InventoryAdjustm
     public bool InStock => Item is { Status: not (InventoryItemStatus.Depleted or InventoryItemStatus.Scrapped) };
     /// <summary>Quantity, size, quarantine and removal. Confirming and moving are open to every role.</summary>
     public bool CanCorrect => User.IsInRole("Programmer") || User.IsInRole("Manager");
+    public bool CanRecordUse => User.IsInRole("Operator") || User.IsInRole("Manager");
     public string? Error { get; set; }
 
     public async Task<IActionResult> OnGetAsync(long id) => await LoadAsync(id) ? Page() : NotFound();

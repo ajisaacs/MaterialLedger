@@ -1,4 +1,3 @@
-using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -167,7 +166,7 @@ public sealed class InventoryAdjustmentService(MaterialLedgerDbContext db, Opera
     private async Task RunAsync(Guid correlationId, string operation, object payload, int userId, Func<DateTime, Task> apply)
     {
         var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload))));
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await using var transaction = await SerializableTransaction.BeginOrJoinAsync(db);
         var outcome = await operationLog.CheckAsync(correlationId, operation, payloadHash, userId);
         if (outcome.Kind == OperationLogOutcomeKind.Unseen)
         {

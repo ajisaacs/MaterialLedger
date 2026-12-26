@@ -1,4 +1,3 @@
-using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -59,7 +58,7 @@ public class CloseoutService(MaterialLedgerDbContext db, OperationLogGuard opera
         ValidateRequestShape(request);
         var payloadHash = HashPayload(request);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await using var transaction = await SerializableTransaction.BeginOrJoinAsync(db);
 
         var outcome = await operationLog.CheckAsync(correlationId, "CloseoutConsumption", payloadHash, confirmedBy);
         if (outcome.Kind == OperationLogOutcomeKind.Replay)
@@ -91,7 +90,7 @@ public class CloseoutService(MaterialLedgerDbContext db, OperationLogGuard opera
             {
                 var isIndividuallyTracked = item.ItemKind is InventoryItemKind.Drop or InventoryItemKind.FullSheet;
                 item.QuantityOnHand -= 1;
-                if (isIndividuallyTracked)
+                if (isIndividuallyTracked || item.QuantityOnHand == 0)
                     item.Status = InventoryItemStatus.Depleted;
 
                 var txn = NewTransaction(MaterialTransactionType.Consumption, item, -1m, ctx);
@@ -122,7 +121,7 @@ public class CloseoutService(MaterialLedgerDbContext db, OperationLogGuard opera
             {
                 var isIndividuallyTracked = item.ItemKind is InventoryItemKind.Drop or InventoryItemKind.FullSheet;
                 item.QuantityOnHand -= 1;
-                if (isIndividuallyTracked)
+                if (isIndividuallyTracked || item.QuantityOnHand == 0)
                     item.Status = InventoryItemStatus.Depleted;
 
                 var consumeTxn = NewTransaction(MaterialTransactionType.Consumption, item, -1m, ctx);
