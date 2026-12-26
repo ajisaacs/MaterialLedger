@@ -5,6 +5,7 @@ using MaterialLedger.Data.Models;
 using MaterialLedger.Data.PurchaseOrders;
 using MaterialLedger.Data.Vendors;
 using MaterialLedger.Web.Authorization;
+using MaterialLedger.Web.Pages.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -15,7 +16,7 @@ namespace MaterialLedger.Web.Pages.PurchaseOrders;
 [Authorize(Policy = MaterialLedgerPolicies.RequireProgrammerOrManager)]
 public class CreateModel(MaterialLedgerDbContext db, PurchaseOrderService purchaseOrderService, VendorService vendorService) : PageModel
 {
-    private const int MaxLines = 20;
+    public const int MaxLines = 20;
 
     [BindProperty] public long VendorId { get; set; }
     [BindProperty] public string? NewVendorName { get; set; }
@@ -34,12 +35,15 @@ public class CreateModel(MaterialLedgerDbContext db, PurchaseOrderService purcha
     {
         await LoadAsync();
         CorrelationId = Guid.NewGuid();
-        Lines = Enumerable.Range(0, MaxLines).Select(_ => new PurchaseOrderLineInput()).ToList();
+        Lines = [new PurchaseOrderLineInput()];
     }
 
     public async Task<IActionResult> OnPostAsync()
     {
         await LoadAsync();
+        if (Lines.Count == 0) Lines = [new PurchaseOrderLineInput()];
+        Error = FindInputError();
+        if (Error is not null) return Page();
         try
         {
             var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
@@ -50,17 +54,11 @@ public class CreateModel(MaterialLedgerDbContext db, PurchaseOrderService purcha
             var lineRequests = new List<PurchaseOrderLineRequest>();
             foreach (var line in Lines)
             {
-                var isBlank = line.ExistingMaterialSpecId is null && line.QuantityOrdered <= 0
-                    && string.IsNullOrWhiteSpace(line.VendorDescription) && string.IsNullOrWhiteSpace(line.NewVendorPartNumber)
-                    && line.VendorPartId is null && line.UnitPrice is null && line.UsableWidthIn is null
-                    && line.UsableLengthIn is null && line.QuotedDeliveryDate is null;
-                if (isBlank) continue;
-                if (line.ExistingMaterialSpecId is null || line.QuantityOrdered <= 0)
-                    throw new ArgumentException("Choose a material and thickness and enter a quantity for every line you fill in.");
+                if (line.IsBlank) continue;
                 if (!string.IsNullOrWhiteSpace(line.NewVendorPartNumber))
                     line.VendorPartId = (await vendorService.FindOrCreateActivePartAsync(VendorId, line.NewVendorPartNumber, userId))!.VendorPartId;
-                lineRequests.Add(new PurchaseOrderLineRequest(line.ExistingMaterialSpecId.Value, line.VendorPartId,
-                    line.VendorDescription, line.QuantityOrdered, line.UsableWidthIn, line.UsableLengthIn,
+                lineRequests.Add(new PurchaseOrderLineRequest(line.ExistingMaterialSpecId!.Value, line.VendorPartId,
+                    line.VendorDescription, line.QuantityOrdered!.Value, line.UsableWidthIn, line.UsableLengthIn,
                     line.UnitPrice, line.QuotedDeliveryDate));
             }
 
@@ -75,6 +73,40 @@ public class CreateModel(MaterialLedgerDbContext db, PurchaseOrderService purcha
                 : ex.Message;
             return Page();
         }
+    }
+
+    /// <summary>Checked before anything is saved, so a mistake on one line does not leave a new vendor or part behind.</summary>
+    private string? FindInputError()
+    {
+        if (Lines.Count > MaxLines) return $"An order can have up to {MaxLines} lines. Enter the rest as another order.";
+        if (string.IsNullOrWhiteSpace(PurchaseOrderNumber)) return "Enter the PO number.";
+        if (PostedValues.IsUnreadable(ModelState, nameof(OrderDate))) return "Order date must be a date.";
+
+        for (var i = 0; i < Lines.Count; i++)
+        {
+            var line = Lines[i];
+            var prefix = $"Lines[{i}].";
+            var unreadable = PostedValues.FirstNumberError(ModelState, prefix,
+                (nameof(line.QuantityOrdered), "Quantity"), (nameof(line.UsableWidthIn), "Usable width"),
+                (nameof(line.UsableLengthIn), "Usable length"), (nameof(line.UnitPrice), "Unit price"))
+                ?? (PostedValues.IsUnreadable(ModelState, prefix + nameof(line.QuotedDeliveryDate)) ? "Quoted delivery date must be a date." : null);
+            if (unreadable is not null) return $"Line {i + 1}: {unreadable}";
+            if (line.IsBlank) continue;
+            if (line.ExistingMaterialSpecId is null) return $"Line {i + 1}: Choose a material and thickness.";
+            if (line.QuantityOrdered is null || line.QuantityOrdered < 1 || line.QuantityOrdered != decimal.Truncate(line.QuantityOrdered.Value))
+                return $"Line {i + 1}: Quantity must be a whole number of at least 1.";
+        }
+        return Lines.All(x => x.IsBlank) ? "Choose a material and enter a quantity on at least one line." : null;
+    }
+
+    /// <summary>Open a line's "More" part again when something in it was filled in.</summary>
+    public bool HasMore(int index)
+    {
+        var line = Lines[index];
+        return line.VendorPartId is not null || line.NewVendorPartNumber is not null || line.VendorDescription is not null
+            || line.UnitPrice is not null || line.QuotedDeliveryDate is not null
+            || PostedValues.IsUnreadable(ModelState, $"Lines[{index}].{nameof(line.UnitPrice)}")
+            || PostedValues.IsUnreadable(ModelState, $"Lines[{index}].{nameof(line.QuotedDeliveryDate)}");
     }
 
     private async Task LoadAsync()
@@ -93,9 +125,14 @@ public class PurchaseOrderLineInput
     public long? VendorPartId { get; set; }
     public string? NewVendorPartNumber { get; set; }
     public string? VendorDescription { get; set; }
-    public decimal QuantityOrdered { get; set; }
+    public decimal? QuantityOrdered { get; set; }
     public decimal? UnitPrice { get; set; }
     public decimal? UsableWidthIn { get; set; }
     public decimal? UsableLengthIn { get; set; }
     public DateOnly? QuotedDeliveryDate { get; set; }
+
+    public bool IsBlank => ExistingMaterialSpecId is null && QuantityOrdered is null or 0
+        && string.IsNullOrWhiteSpace(VendorDescription) && string.IsNullOrWhiteSpace(NewVendorPartNumber)
+        && VendorPartId is null && UnitPrice is null && UsableWidthIn is null
+        && UsableLengthIn is null && QuotedDeliveryDate is null;
 }

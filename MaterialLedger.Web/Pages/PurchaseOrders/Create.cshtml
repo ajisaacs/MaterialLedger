@@ -3,7 +3,7 @@
 @{ Layout = "Shared/_Layout"; ViewData["Title"] = "Order material"; }
 <header class="page-heading"><p class="eyebrow">Inventory setup</p><h1>Order material</h1><p>Select a vendor reference, then add each material as a line.</p></header>
 @if (Model.Error is not null) { <p class="form-error" role="alert">@Model.Error</p> }
-<form method="post" id="purchase-order-form" class="purchase-order-form">
+<form method="post" id="purchase-order-form" class="purchase-order-form" autocomplete="off">
     @Html.AntiForgeryToken()<input type="hidden" asp-for="CorrelationId" />
     <fieldset><legend>Order details</legend>
         <label>Vendor
@@ -15,28 +15,39 @@
         <label>Order date <input asp-for="OrderDate" type="date" /></label>
         <label>Notes <textarea asp-for="Notes" maxlength="1000"></textarea></label>
     </fieldset>
-    <fieldset><legend>Material lines</legend><p class="form-hint">Material and quantity are required for each filled-in line. Select an active vendor part or enter a new one to create it under the selected vendor.</p>
+    <fieldset><legend>Material lines</legend><p class="form-hint">Enter a material and quantity for each line. Lines left blank are ignored.</p>
+    <div id="po-lines">
     @for (var i = 0; i < Model.Lines.Count; i++)
     {
         <fieldset class="po-line"><legend>Line @(i + 1)</legend>
-            <label>Material
-                <select asp-for="Lines[i].ExistingMaterialSpecId"><option value="">Choose material / thickness</option>@foreach (var spec in Model.AvailableSpecs) { <option value="@spec.MaterialSpecId">@spec.DisplayName</option> }</select>
-            </label>
-            <label>Vendor part
-                <select asp-for="Lines[i].VendorPartId" class="vendor-part"><option value="">No vendor part</option>@foreach (var part in Model.AvailableVendorParts) { <option value="@part.VendorPartId" data-vendor-id="@part.VendorId">@part.PartNumber</option> }</select>
-            </label>
-            <label>New vendor part number <input asp-for="Lines[i].NewVendorPartNumber" maxlength="100" /></label>
-            <label>Vendor description <input asp-for="Lines[i].VendorDescription" maxlength="200" /></label>
-            <label>Quantity ordered <input asp-for="Lines[i].QuantityOrdered" type="number" step="1" min="0" /></label>
-            <label>Unit price <input asp-for="Lines[i].UnitPrice" type="number" step="0.01" min="0" /></label>
-            <label>Usable width (in) <input asp-for="Lines[i].UsableWidthIn" type="number" step="0.001" /></label>
-            <label>Usable length (in) <input asp-for="Lines[i].UsableLengthIn" type="number" step="0.001" /></label>
-            <label>Quoted delivery date <input asp-for="Lines[i].QuotedDeliveryDate" type="date" /></label>
+            <div class="field-row po-line-main">
+                <label class="field-wide">Material
+                    <select asp-for="Lines[i].ExistingMaterialSpecId" class="po-line-material"><option value="">Choose material / thickness</option>@foreach (var spec in Model.AvailableSpecs) { <option value="@spec.MaterialSpecId">@spec.DisplayName</option> }</select>
+                </label>
+                <label>Quantity <input asp-for="Lines[i].QuantityOrdered" asp-format="{0:0.###}" type="number" step="1" min="0" inputmode="numeric" /></label>
+                <label>Width (in) <input asp-for="Lines[i].UsableWidthIn" asp-format="{0:0.###}" type="number" step="0.001" inputmode="decimal" /></label>
+                <label>Length (in) <input asp-for="Lines[i].UsableLengthIn" asp-format="{0:0.###}" type="number" step="0.001" inputmode="decimal" /></label>
+            </div>
+            <details class="more-fields" open="@Model.HasMore(i)">
+                <summary>More: price, vendor part, delivery date</summary>
+                <div class="field-row">
+                    <label>Unit price <input asp-for="Lines[i].UnitPrice" asp-format="{0:0.00##}" type="number" step="any" min="0" inputmode="decimal" /></label>
+                    <label>Quoted delivery date <input asp-for="Lines[i].QuotedDeliveryDate" type="date" /></label>
+                    <label>Vendor part
+                        <select asp-for="Lines[i].VendorPartId" class="vendor-part"><option value="">No vendor part</option>@foreach (var part in Model.AvailableVendorParts) { <option value="@part.VendorPartId" data-vendor-id="@part.VendorId">@part.PartNumber</option> }</select>
+                    </label>
+                    <label>New vendor part number <input asp-for="Lines[i].NewVendorPartNumber" maxlength="100" /></label>
+                    <label>Vendor description <input asp-for="Lines[i].VendorDescription" maxlength="200" /></label>
+                </div>
+            </details>
         </fieldset>
     }
+    </div>
+    <button type="button" class="button-secondary" id="add-line" data-max-lines="@CreateModel.MaxLines">Add line</button>
     </fieldset>
     <button type="submit">Create purchase order</button>
 </form>
+<script src="~/js/open-invalid-details.js" asp-append-version="true"></script>
 <script>
 const vendor = document.getElementById('vendor-id');
 function filterParts() { document.querySelectorAll('.vendor-part').forEach(select => {
@@ -44,4 +55,32 @@ function filterParts() { document.querySelectorAll('.vendor-part').forEach(selec
   if (select.selectedOptions[0]?.hidden) select.value = '';
 }); }
 vendor.addEventListener('change', filterParts); filterParts();
+
+const lines = document.getElementById('po-lines');
+const addLine = document.getElementById('add-line');
+const maxLines = Number(addLine.dataset.maxLines);
+const updateAddLine = () => { addLine.disabled = lines.children.length >= maxLines; };
+addLine.addEventListener('click', () => {
+  // Line numbers have to run on without gaps, or the server stops reading at the gap.
+  const index = lines.children.length;
+  const line = lines.lastElementChild.cloneNode(true);
+  line.querySelector('legend').textContent = `Line ${index + 1}`;
+  line.querySelector('details').open = false;
+  const renumber = name => name.replace(/^Lines\[\d+\]/, `Lines[${index}]`);
+  line.querySelectorAll('input, select').forEach(field => {
+    // ASP.NET's own hidden marker: its value is the name of the number or date field it belongs to.
+    if (field.name === '__Invariant') { field.value = renumber(field.value); return; }
+    field.name = renumber(field.name);
+    field.id = field.id.replace(/^Lines_\d+__/, `Lines_${index}__`);
+    field.classList.remove('input-validation-error');
+    field.removeAttribute('value');
+    field.querySelector('option[selected]')?.removeAttribute('selected');
+    field.value = '';
+  });
+  lines.append(line);
+  filterParts();
+  updateAddLine();
+  line.querySelector('select').focus();
+});
+updateAddLine();
 </script>
