@@ -1,7 +1,8 @@
 # Nest hold planning
 
-**Reserve all program sheets** on a nest's page (`/Nests/{id}`) creates one proposed hold per
+**Reserve all program sheets** on a nest's page (`/Nests/{id}`) creates one hold per
 physical sheet the nest cuts, all in one serializable batch: every hold is created, or none is.
+The holds are ready for cutting at once; there is no approval step.
 The page shows the plan before anything is reserved. It is built by `NestHoldPlanner`
 (`MaterialLedger.Web/Pages/Nests/NestHoldPlanner.cs`).
 

@@ -64,7 +64,7 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
             OpenNestNestId: nestId, NestName: nestName);
 
     [Fact]
-    public async Task CreateReservationAsync_Available_CreatesProposedReservationAndTransaction()
+    public async Task CreateReservationAsync_Available_HoldsTheItemReadyForCutting()
     {
         await using var db = _fixture.CreateContext();
         var (userId, slotId, specId) = await SeedAsync(db);
@@ -76,14 +76,16 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         var result = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
 
         var reservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == result.Result.MaterialReservationId);
-        Assert.Equal(ReservationStatus.Proposed, reservation.Status);
+        Assert.Equal(ReservationStatus.Approved, reservation.Status);
+        Assert.Equal(userId, reservation.ApprovedBy);
+        Assert.NotNull(reservation.ApprovedAtUtc);
         Assert.Equal(1, reservation.ReservedQuantity);
         var txns = await db.MaterialTransactions.Where(x => x.MaterialReservationId == reservation.MaterialReservationId).ToListAsync();
         Assert.Single(txns);
         Assert.Equal(MaterialTransactionType.Reservation, txns[0].TransactionType);
         Assert.Equal(0m, txns[0].QuantityDelta);
         var itemAfter = await db.InventoryItems.SingleAsync(x => x.InventoryItemId == item.InventoryItemId);
-        Assert.Equal(InventoryItemStatus.Available, itemAfter.Status); // Create alone never claims availability
+        Assert.Equal(InventoryItemStatus.Reserved, itemAfter.Status);
     }
 
     [Fact]
@@ -114,6 +116,29 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
             remainder => { Assert.Equal(2, remainder.Sequence); Assert.Equal(8m, remainder.WidthIn); Assert.Equal(20m, remainder.LengthIn); });
         Assert.Equal(10m, reservation.ExpectedRemainderWidthIn);
         Assert.Equal(15m, reservation.ExpectedRemainderLengthIn);
+    }
+
+    [Fact]
+    public async Task CreateReservationBatchAsync_MoreHoldsThanFreeSheets_CountsUnapprovedHoldsAndHoldsNothing()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var bundle = NewBundle(slotId, specId, userId, 3m);
+        var drop = NewDrop(slotId, specId, userId);
+        db.InventoryItems.AddRange(bundle, drop);
+        await db.SaveChangesAsync();
+        await ProposeAsync(db, bundle.InventoryItemId, userId);
+        var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
+        var one = RequestFor(bundle.InventoryItemId);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateReservationBatchAsync(Guid.NewGuid(), [RequestFor(drop.InventoryItemId), one, one, one], userId));
+
+        Assert.False(db.ChangeTracker.HasChanges());
+        Assert.False(await db.MaterialReservations.AnyAsync(x => x.InventoryItemId == drop.InventoryItemId));
+        var held = await service.CreateReservationBatchAsync(Guid.NewGuid(), [one, one], userId);
+        Assert.All(held, x => Assert.Equal(ReservationStatus.Approved, x.Status));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateReservationAsync(Guid.NewGuid(), one, userId));
     }
 
     [Fact]
@@ -334,7 +359,7 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var created = await ProposeAsync(db, item.InventoryItemId, userId);
         var reservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId);
 
         var result = await service.ApproveReservationAsync(Guid.NewGuid(), reservation.MaterialReservationId, reservation.RowVersion, userId);
@@ -353,8 +378,8 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var first = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
-        var second = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var first = await ProposeAsync(db, item.InventoryItemId, userId);
+        var second = await ProposeAsync(db, item.InventoryItemId, userId);
         var firstReservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == first.Result.MaterialReservationId);
         var secondReservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == second.Result.MaterialReservationId);
 
@@ -376,8 +401,8 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var first = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
-        var second = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var first = await ProposeAsync(db, item.InventoryItemId, userId);
+        var second = await ProposeAsync(db, item.InventoryItemId, userId);
         var firstReservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == first.Result.MaterialReservationId);
         var secondReservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == second.Result.MaterialReservationId);
         await service.ApproveReservationAsync(Guid.NewGuid(), firstReservation.MaterialReservationId, firstReservation.RowVersion, userId);
@@ -395,7 +420,7 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var created = await ProposeAsync(db, item.InventoryItemId, userId);
         var reservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId);
 
         // Simulate a quarantine event happening after the reservation was proposed but before approval.
@@ -420,8 +445,8 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         seedDb.InventoryItems.Add(item);
         await seedDb.SaveChangesAsync();
         var seedService = new ReservationService(seedDb, new OperationLogGuard(seedDb), freshnessThresholdDays: 90);
-        var first = await seedService.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
-        var second = await seedService.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var first = await ProposeAsync(seedDb, item.InventoryItemId, userId);
+        var second = await ProposeAsync(seedDb, item.InventoryItemId, userId);
         var firstReservation = await seedDb.MaterialReservations.SingleAsync(x => x.MaterialReservationId == first.Result.MaterialReservationId);
         var secondReservation = await seedDb.MaterialReservations.SingleAsync(x => x.MaterialReservationId == second.Result.MaterialReservationId);
 
@@ -474,7 +499,7 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var created = await ProposeAsync(db, item.InventoryItemId, userId);
         var staleRowVersion = new byte[8];
 
         await Assert.ThrowsAsync<ReservationConcurrencyException>(() =>
@@ -490,13 +515,34 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var created = await ProposeAsync(db, item.InventoryItemId, userId);
         var reservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId);
         await service.ApproveReservationAsync(Guid.NewGuid(), reservation.MaterialReservationId, reservation.RowVersion, userId);
         var approved = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == reservation.MaterialReservationId);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.ApproveReservationAsync(Guid.NewGuid(), approved.MaterialReservationId, approved.RowVersion, userId));
+    }
+
+    // Holds are approved when made, so approval tests seed the kind left over from before that.
+    private static async Task<(ReservationResult Result, bool WasReplayed)> ProposeAsync(MaterialLedgerDbContext db, long itemId, int userId)
+    {
+        var request = RequestFor(itemId);
+        var hold = new MaterialReservation
+        {
+            InventoryItemId = itemId, ShopOpsJobId = request.ShopOpsJobId, DrawingId = request.DrawingId, Equipment = request.Equipment,
+            ReservedQuantity = 1, Status = ReservationStatus.Proposed, CreatedAtUtc = DateTime.UtcNow, CreatedBy = userId
+        };
+        db.MaterialReservations.Add(hold);
+        await db.SaveChangesAsync();
+        db.MaterialTransactions.Add(new MaterialTransaction
+        {
+            OccurredAtUtc = hold.CreatedAtUtc, RecordedAtUtc = hold.CreatedAtUtc, RecordedBy = userId, InventoryItemId = itemId,
+            TransactionType = MaterialTransactionType.Reservation, MaterialReservationId = hold.MaterialReservationId,
+            SourceSystem = MaterialTransactionSourceSystem.OperatorUI
+        });
+        await db.SaveChangesAsync();
+        return (new ReservationResult { MaterialReservationId = hold.MaterialReservationId, Status = hold.Status }, false);
     }
 
     // One Proposed hold per item id, in order; repeat an id to put several holds on the same item.
@@ -506,7 +552,7 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         var holds = new List<MaterialReservation>();
         foreach (var itemId in itemIds)
         {
-            var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(itemId), userId);
+            var created = await ProposeAsync(db, itemId, userId);
             holds.Add(await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId));
         }
         return holds;
@@ -752,7 +798,7 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var created = await ProposeAsync(db, item.InventoryItemId, userId);
         var proposed = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId);
         await service.ApproveReservationAsync(Guid.NewGuid(), proposed.MaterialReservationId, proposed.RowVersion, userId);
         var approved = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId);
@@ -776,7 +822,7 @@ public class ReservationServiceTests : IClassFixture<SqlServerTestDatabaseFixtur
         db.InventoryItems.Add(item);
         await db.SaveChangesAsync();
         var service = new ReservationService(db, new OperationLogGuard(db), freshnessThresholdDays: 90);
-        var created = await service.CreateReservationAsync(Guid.NewGuid(), RequestFor(item.InventoryItemId), userId);
+        var created = await ProposeAsync(db, item.InventoryItemId, userId);
         var proposed = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId);
         await service.ApproveReservationAsync(Guid.NewGuid(), proposed.MaterialReservationId, proposed.RowVersion, userId);
         var reservation = await db.MaterialReservations.SingleAsync(x => x.MaterialReservationId == created.Result.MaterialReservationId);

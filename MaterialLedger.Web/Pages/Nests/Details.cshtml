@@ -65,7 +65,7 @@ else
                     <div><p class="eyebrow">Material Ledger</p><h2>Program material holds</h2></div>
                     <p><span class="@NestHoldFlagDisplay.OpenHoldBadgeCss(Model.ProgramReservations.Count)">@NestHoldFlagDisplay.OpenHoldBadge(Model.ProgramReservations.Count)</span></p>
                 </div>
-                <p class="nest-stock-intro">Material holds are already placed for this program. Approve them before cutting, then record the cut result of every sheet.</p>
+                <p class="nest-stock-intro">Material holds are already placed for this program. @(proposedHolds.Count > 0 ? "Approve the ones still waiting, then record" : "Once it is cut, record") the cut result of every sheet.</p>
                 @if (Model.ShowApproveAllHolds || Model.ShowRecordCutResults)
                 {
                     @* Rendered once, outside the desktop table and its mobile-card copy, so no input is posted twice. *@

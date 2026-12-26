@@ -53,6 +53,10 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
         ReservationStatus.Approved, ReservationStatus.AwaitingCloseout
     ];
 
+    /// <summary>
+    /// Holds one sheet. The hold is ready for cutting at once: there is no approval step, so the
+    /// person who makes the hold is recorded as its approver.
+    /// </summary>
     public async Task<IdempotentResult<ReservationResult>> CreateReservationAsync(Guid correlationId, CreateReservationRequest request, int createdBy)
     {
         ValidateExpectedRemnants(request);
@@ -72,15 +76,7 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
         var item = await db.InventoryItems.FirstOrDefaultAsync(x => x.InventoryItemId == request.InventoryItemId)
             ?? throw new InvalidOperationException($"Inventory item {request.InventoryItemId} does not exist.");
 
-        if (item.Status is InventoryItemStatus.Quarantined)
-            throw new InvalidOperationException($"Item '{item.PublicItemCode}' is quarantined and cannot be reserved.");
-        if (item.Status is InventoryItemStatus.Depleted or InventoryItemStatus.Scrapped)
-            throw new InvalidOperationException($"Item '{item.PublicItemCode}' is {item.Status} and cannot be reserved.");
-        if (item.Status is InventoryItemStatus.Reserved)
-            throw new InvalidOperationException($"Item '{item.PublicItemCode}' is already reserved.");
-        if (MaterialFreshness.IsStale(item.LastObservedAtUtc, freshnessThresholdDays))
-            throw new InvalidOperationException(
-                $"Item '{item.PublicItemCode}' was last observed {item.LastObservedAtUtc:u}, past the {freshnessThresholdDays}-day freshness threshold, and cannot be reserved without a fresh observation.");
+        await EnsureCanHoldAsync(item, requestedHolds: 1);
 
         var now = DateTime.UtcNow;
         var expectedRemnants = GetExpectedRemnants(request);
@@ -95,9 +91,11 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
             NestName = request.NestName,
             LaserProgramRecordId = request.LaserProgramRecordId,
             ReservedQuantity = 1,
-            Status = ReservationStatus.Proposed,
+            Status = ReservationStatus.Approved,
             CreatedAtUtc = now,
             CreatedBy = createdBy,
+            ApprovedAtUtc = now,
+            ApprovedBy = createdBy,
             ExpectedRemainderWidthIn = expectedRemnants.FirstOrDefault()?.WidthIn,
             ExpectedRemainderLengthIn = expectedRemnants.FirstOrDefault()?.LengthIn,
             ExpectedRemainderSourceType = expectedRemnants.FirstOrDefault()?.SourceType,
@@ -107,6 +105,7 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
             }).ToList()
         };
         db.MaterialReservations.Add(reservation);
+        MarkHeld(item);
         await db.SaveChangesAsync();
 
         db.MaterialTransactions.Add(new MaterialTransaction
@@ -130,7 +129,7 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
     }
 
     /// <summary>
-    /// Creates a set of proposed holds in one serializable transaction. Nest programs need their
+    /// Creates a set of holds, ready for cutting, in one serializable transaction. Nest programs need their
     /// exact sheet sizes, so the entire program is held or no hold is created.
     /// </summary>
     public async Task<IReadOnlyList<ReservationResult>> CreateReservationBatchAsync(
@@ -160,13 +159,9 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
         if (items.Count != itemIds.Count)
             throw new InvalidOperationException("One or more selected inventory items no longer exist.");
 
+        // Every item is checked before any is changed, so a rejected batch leaves nothing pending.
         foreach (var item in items.Values)
-        {
-            if (item.Status is InventoryItemStatus.Quarantined or InventoryItemStatus.Depleted or InventoryItemStatus.Scrapped or InventoryItemStatus.Reserved)
-                throw new InvalidOperationException($"Item '{item.PublicItemCode}' is {item.Status} and cannot be reserved.");
-            if (MaterialFreshness.IsStale(item.LastObservedAtUtc, freshnessThresholdDays))
-                throw new InvalidOperationException($"Item '{item.PublicItemCode}' is past the {freshnessThresholdDays}-day freshness threshold and cannot be reserved without a fresh observation.");
-        }
+            await EnsureCanHoldAsync(item, requests.Count(x => x.InventoryItemId == item.InventoryItemId));
 
         var now = DateTime.UtcNow;
         var reservations = requests.Select(request =>
@@ -178,7 +173,8 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
                 DrawingId = request.DrawingId, DrawingRevision = request.DrawingRevision,
                 Equipment = request.Equipment, OpenNestNestId = request.OpenNestNestId,
                 NestName = request.NestName, LaserProgramRecordId = request.LaserProgramRecordId,
-                ReservedQuantity = 1, Status = ReservationStatus.Proposed, CreatedAtUtc = now, CreatedBy = createdBy,
+                ReservedQuantity = 1, Status = ReservationStatus.Approved, CreatedAtUtc = now, CreatedBy = createdBy,
+                ApprovedAtUtc = now, ApprovedBy = createdBy,
                 ExpectedRemainderWidthIn = remnants.FirstOrDefault()?.WidthIn,
                 ExpectedRemainderLengthIn = remnants.FirstOrDefault()?.LengthIn,
                 ExpectedRemainderSourceType = remnants.FirstOrDefault()?.SourceType,
@@ -189,6 +185,7 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
             };
         }).ToList();
         db.MaterialReservations.AddRange(reservations);
+        foreach (var item in items.Values) MarkHeld(item);
         await db.SaveChangesAsync();
 
         db.MaterialTransactions.AddRange(reservations.Select(reservation => new MaterialTransaction
@@ -431,6 +428,37 @@ public class ReservationService(MaterialLedgerDbContext db, OperationLogGuard op
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return result;
+    }
+
+    /// <summary>
+    /// Checks that the item can take this many more holds. Holds still waiting for approval from
+    /// before holds were approved on creation count too, so a new hold never takes their sheet.
+    /// </summary>
+    private async Task EnsureCanHoldAsync(InventoryItem item, int requestedHolds)
+    {
+        if (item.Status is InventoryItemStatus.Quarantined)
+            throw new InvalidOperationException($"Item '{item.PublicItemCode}' is quarantined and cannot be reserved.");
+        if (item.Status is InventoryItemStatus.Depleted or InventoryItemStatus.Scrapped)
+            throw new InvalidOperationException($"Item '{item.PublicItemCode}' is {item.Status} and cannot be reserved.");
+        if (item.Status is InventoryItemStatus.Reserved)
+            throw new InvalidOperationException($"Item '{item.PublicItemCode}' is already reserved.");
+        if (MaterialFreshness.IsStale(item.LastObservedAtUtc, freshnessThresholdDays))
+            throw new InvalidOperationException(
+                $"Item '{item.PublicItemCode}' has not been seen in over {freshnessThresholdDays} days. Check that it is there and choose \"Still here\" on the item, then hold it.");
+
+        var openStatuses = NestOpenHoldQueryService.OpenStatuses.ToArray();
+        var openHolds = await db.MaterialReservations.CountAsync(r =>
+            r.InventoryItemId == item.InventoryItemId && openStatuses.Contains(r.Status));
+        if (openHolds + requestedHolds > item.QuantityOnHand)
+            throw new InvalidOperationException(
+                $"Item '{item.PublicItemCode}' has {item.QuantityOnHand - openHolds:0.###} of {item.QuantityOnHand:0.###} free, so it cannot take {requestedHolds} more hold{(requestedHolds == 1 ? "" : "s")}.");
+    }
+
+    // A bundle stays Available; its free quantity comes from counting its open holds.
+    private static void MarkHeld(InventoryItem item)
+    {
+        if (item.ItemKind is InventoryItemKind.Drop or InventoryItemKind.FullSheet)
+            item.Status = InventoryItemStatus.Reserved;
     }
 
     private static string HashPayload<T>(T payload) =>

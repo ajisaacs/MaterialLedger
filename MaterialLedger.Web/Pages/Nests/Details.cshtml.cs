@@ -387,12 +387,13 @@ public class DetailsModel(
             var requests = NestHoldPlanner.BuildHoldRequests(id, Nest!.Name, plan.Holds);
             var result = await reservations.CreateReservationBatchAsync(Guid.NewGuid(), requests, userId);
             var notices = plan.Notices.Count == 0 ? "" : " " + string.Join(" ", plan.Notices);
-            TempData["Message"] = $"Created {result.Count} proposed material hold(s) for nest {Nest!.Name}.{notices}";
+            TempData["Message"] = $"Held {result.Count} sheet{(result.Count == 1 ? "" : "s")} for nest {Nest!.Name}, ready for cutting.{notices}";
             return RedirectToPage(new { id });
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException)
         {
-            Error = $"No holds were created: {ex.Message}";
+            db.ChangeTracker.Clear();
+            Error = $"No holds were created: {(ex is DbUpdateException ? "someone else changed one of these sheets. Check the plan and try again." : ex.Message)}";
             await LoadAsync(id);
             return Page();
         }

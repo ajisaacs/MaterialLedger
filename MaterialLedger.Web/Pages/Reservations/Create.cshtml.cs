@@ -7,6 +7,7 @@ using MaterialLedger.Web.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 
 namespace MaterialLedger.Web.Pages.Reservations;
 
@@ -71,11 +72,12 @@ public class CreateModel(InventoryQueryService inventoryQuery, ReservationServic
                 OpenNestNestId: OpenNestNestId, NestName: NestName);
 
             var result = await reservations.CreateReservationAsync(CorrelationId, request, userId);
+            TempData["HoldMessage"] = "Material held — ready for cutting.";
             return RedirectToPage("Details", new { id = result.Result.MaterialReservationId });
         }
-        catch (Exception ex) when (ex is InvalidOperationException or OperationConflictException)
+        catch (Exception ex) when (ex is InvalidOperationException or OperationConflictException or DbUpdateException)
         {
-            Error = ex.Message;
+            Error = ex is DbUpdateException ? "This material was changed by someone else — refresh and try again." : ex.Message;
             return Page();
         }
     }
