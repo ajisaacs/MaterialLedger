@@ -20,12 +20,12 @@ public sealed class ShopFloorWorkflowPresentationTests
     public void Receiving_and_opening_count_have_separate_entry_routes()
     {
         var overview = ReadPage("Index.cshtml");
-        var layout = ReadPage("Shared", "_Layout.cshtml");
+        var layout = ReadPage("Shared", "_PrimaryNav.cshtml");
 
         Assert.Contains("asp-page=\"/Receiving/SelectLocation\"", overview);
         Assert.Contains("Receive delivery", overview);
-        Assert.Contains("asp-page=\"/Census/SelectSlot\"", overview);
-        Assert.Contains("Count existing material", overview);
+        Assert.Contains("asp-page=\"/Census/NewOpeningBalance\"", overview);
+        Assert.Contains("Count material", overview);
         Assert.Contains("asp-page=\"/Receiving/SelectLocation\"", layout);
     }
 

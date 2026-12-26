@@ -1,0 +1,30 @@
+@* Shared by the sidebar and the phone menu. Daily work first; everything else is under More. *@
+@{
+    var canProgram = User.IsInRole("Programmer") || User.IsInRole("Manager");
+    var canOperate = User.IsInRole("Operator") || User.IsInRole("Manager");
+}
+<a asp-page="/Index">Workboard</a>
+<a asp-page="/Inventory/Search">Find material</a>
+<a asp-page="/Nests/Index">Nests</a>
+@if (canOperate)
+{
+    <a asp-page="/Closeout/Index">Cut results</a>
+}
+@if (canProgram)
+{
+    <a asp-page="/Receiving/SelectLocation">Receive delivery</a>
+}
+<details class="nav-more">
+    <summary>More</summary>
+    <a asp-page="/Reservations/Index">Material holds</a>
+    <a asp-page="/Exceptions/Index">Attention needed</a>
+    <a asp-page="/Locations/Index">Racks</a>
+    @if (canProgram)
+    {
+        <a asp-page="/Census/NewOpeningBalance">Count material</a>
+        <a asp-page="/PurchaseOrders/Index">Order material</a>
+        <a asp-page="/Vendors/Index">Vendors</a>
+        <a asp-page="/Materials/Index">Material catalog</a>
+    }
+    <a asp-page="/Materials/OpenNestRules/Index">OpenNest material rules</a>
+</details>

@@ -947,7 +947,7 @@ public sealed class NestPresentationTests
     [Fact]
     public void Navigation_links_authorized_users_to_nests()
     {
-        var layout = File.ReadAllText(Path.Combine(RepositoryRoot, "MaterialLedger.Web", "Pages", "Shared", "_Layout.cshtml"));
+        var layout = File.ReadAllText(Path.Combine(RepositoryRoot, "MaterialLedger.Web", "Pages", "Shared", "_PrimaryNav.cshtml"));
         var home = ReadPage("Index.cshtml");
 
         Assert.Contains("<a asp-page=\"/Nests/Index\">Nests</a>", layout);

@@ -186,15 +186,7 @@
 }
 @media (max-width: 720px) {
   .inventory-search-bar { align-items: stretch; }
-  .inventory-filter-toolbar { justify-content: space-between; width: 100%; }
-  .inventory-filter-columns { flex-basis: 100%; }
-  .inventory-filter-column { flex: 1 1 auto; }
-  .dimension-filter { width: 100%; }
-  .dimension-filter label { min-width: 0; }
   .available-toggle { min-height: auto; width: auto !important; }
-  .filter-summary { align-self: center; }
-  .inventory-option-dialog { max-height: 100vh; max-width: 100vw; min-height: 100vh; }
-  .inventory-option-list { grid-template-columns: 1fr; max-height: none; }
   .opening-balance-section {
     margin-left: -0.15rem;
     margin-right: -0.15rem;
@@ -203,12 +195,8 @@
   .opening-balance-section-heading > span {
     max-width: 8rem;
   }
-  .opening-balance-grid,
-  .opening-balance-kind-options {
+  .opening-balance-grid {
     grid-template-columns: 1fr;
-  }
-  .opening-balance-kind-options label {
-    min-height: 3.8rem;
   }
   .opening-balance-warning {
     margin-left: -0.15rem;
@@ -218,18 +206,6 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 0.35rem;
-  }
-  .opening-balance-submit {
-    background: var(--canvas);
-    bottom: 0;
-    margin: 0 -1.25rem;
-    padding: 0.8rem 1.25rem calc(0.8rem + env(safe-area-inset-bottom));
-    position: sticky;
-    z-index: 1;
-  }
-  .opening-balance-submit button {
-    min-height: 3rem;
-    width: 100%;
   }
 
   /* ── Mobile cards: visibility contract ── */

@@ -119,6 +119,8 @@ public class OpeningBalanceService(MaterialLedgerDbContext db, OperationLogGuard
 
     private static void Validate(OpeningBalanceRequest request)
     {
+        if ((request.UsableWidthIn is null) != (request.UsableLengthIn is null) || request.UsableWidthIn <= 0 || request.UsableLengthIn <= 0)
+            throw new ArgumentException("Enter both a width and a length greater than zero, or leave both blank for a full sheet.");
         if (request.ItemKind == InventoryItemKind.Drop)
         {
             if (request.Quantity != 1)

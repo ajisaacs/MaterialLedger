@@ -27,9 +27,9 @@ public sealed class OverviewPageDesignTests
         Assert.Contains("Hold material for work", page);
         Assert.Contains("Record cut result", page);
         Assert.Contains("Receive delivery", page);
-        Assert.Contains("Count existing material", page);
+        Assert.Contains("Count material", page);
         Assert.Contains("asp-page=\"/Receiving/SelectLocation\"", page);
-        Assert.Contains("asp-page=\"/Census/SelectSlot\"", page);
+        Assert.Contains("asp-page=\"/Census/NewOpeningBalance\"", page);
         Assert.Contains("asp-page=\"/Inventory/Search\"", page);
         Assert.Contains("asp-page=\"/Reservations/Index\"", page);
         Assert.Contains("asp-page=\"/Closeout/Index\"", page);

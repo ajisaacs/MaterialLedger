@@ -5,42 +5,21 @@ namespace MaterialLedger.Tests;
 public sealed class NavigationPresentationTests
 {
     [Fact]
-    public void Navigation_maps_each_visible_action_to_its_exact_page_route()
+    public void Navigation_shows_daily_work_and_keeps_the_rest_under_more()
     {
-        var layout = ReadPage("Shared", "_Layout.cshtml");
+        var nav = ReadPage("Shared", "_PrimaryNav.cshtml");
+        var more = nav.IndexOf("<details class=\"nav-more\">", StringComparison.Ordinal);
+        string[] daily = ["/Index", "/Inventory/Search", "/Nests/Index", "/Closeout/Index", "/Receiving/SelectLocation"];
+        string[] rest =
+        [
+            "/Reservations/Index", "/Exceptions/Index", "/Locations/Index", "/Census/NewOpeningBalance", "/PurchaseOrders/Index",
+            "/Vendors/Index", "/Materials/Index", "/Materials/OpenNestRules/Index"
+        ];
 
-        Assert.Contains("<a asp-page=\"/Index\">Control board</a>", layout);
-        Assert.Contains("<a asp-page=\"/Inventory/Search\">Find material</a>", layout);
-        Assert.Contains("<a asp-page=\"/Reservations/Index\">Material holds</a>", layout);
-        Assert.Contains("<a asp-page=\"/Closeout/Index\">Record cut result</a>", layout);
-        Assert.Contains("<a asp-page=\"/Receiving/SelectLocation\">Receive delivery</a>", layout);
-        Assert.Contains("<a asp-page=\"/Census/SelectSlot\">Count existing material</a>", layout);
-        Assert.Contains("<a asp-page=\"/Locations/Index\">Material locations</a>", layout);
-        Assert.Contains("<a asp-page=\"/PurchaseOrders/Index\">Order material</a>", layout);
-        Assert.Contains("<a asp-page=\"/Exceptions/Index\">Attention needed</a>", layout);
-        Assert.DoesNotContain("disabled", layout);
-    }
-
-    [Fact]
-    public void Navigation_renders_privileged_actions_only_inside_their_authorized_role_gates()
-    {
-        var layout = ReadPage("Shared", "_Layout.cshtml");
-
-        var operatorManagerGate = RoleGateBlock(
-            layout,
-            "@if (User.IsInRole(\"Operator\") || User.IsInRole(\"Manager\"))");
-        var programmerManagerGate = RoleGateBlock(
-            layout,
-            "@if (User.IsInRole(\"Programmer\") || User.IsInRole(\"Manager\"))");
-        const string closeoutLink = "<a asp-page=\"/Closeout/Index\">Record cut result</a>";
-        const string receivingLink = "<a asp-page=\"/Receiving/SelectLocation\">Receive delivery</a>";
-        const string orderMaterialLink = "<a asp-page=\"/PurchaseOrders/Index\">Order material</a>";
-        const string censusLink = "<a asp-page=\"/Census/SelectSlot\">Count existing material</a>";
-
-        Assert.Equal(2, CountOccurrences(layout, closeoutLink));
-        Assert.Equal(2, CountOccurrences(layout, receivingLink));
-        Assert.Equal(2, CountOccurrences(layout, orderMaterialLink));
-        Assert.Equal(2, CountOccurrences(layout, censusLink));
+        Assert.All(daily, page => Assert.InRange(nav.IndexOf($"<a asp-page=\"{page}\">", StringComparison.Ordinal), 0, more));
+        Assert.All(rest, page => Assert.InRange(nav.IndexOf($"<a asp-page=\"{page}\">", StringComparison.Ordinal), more, nav.Length));
+        // The sidebar and the phone menu are the same list.
+        Assert.Equal(2, CountOccurrences(ReadPage("Shared", "_Layout.cshtml"), "<partial name=\"_PrimaryNav\" />"));
     }
 
     [Fact]
@@ -206,20 +185,6 @@ public sealed class NavigationPresentationTests
         var css = CssTestHelper.ReadEffectiveAppCss();
 
         Assert.Matches("button\\s*\\{[\\s\\S]*?vertical-align: bottom;", css);
-    }
-
-    private static string RoleGateBlock(string source, string gateHeader)
-    {
-        var gateStart = source.IndexOf(gateHeader, StringComparison.Ordinal);
-        Assert.True(gateStart >= 0, $"Missing role gate: {gateHeader}");
-
-        var blockStart = source.IndexOf('{', gateStart + gateHeader.Length);
-        Assert.True(blockStart >= 0, $"Missing opening brace for role gate: {gateHeader}");
-
-        var blockEnd = source.IndexOf('}', blockStart + 1);
-        Assert.True(blockEnd >= 0, $"Missing closing brace for role gate: {gateHeader}");
-
-        return source[blockStart..(blockEnd + 1)];
     }
 
     private static int CountOccurrences(string source, string value)

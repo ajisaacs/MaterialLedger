@@ -280,14 +280,12 @@ public sealed class OpenNestRulePresentationTests
     [Fact]
     public void Navigation_links_every_signed_in_user_to_the_rules_outside_the_role_gates()
     {
-        var layout = ReadPage("Shared", "_Layout.cshtml");
+        var nav = ReadPage("Shared", "_PrimaryNav.cshtml");
         const string link = "<a asp-page=\"/Materials/OpenNestRules/Index\">OpenNest material rules</a>";
 
-        Assert.Equal(2, CountOccurrences(layout, link));
-        var gate = "@if (User.IsInRole(\"Programmer\") || User.IsInRole(\"Manager\"))";
-        var gateStart = layout.IndexOf(gate, StringComparison.Ordinal);
-        var gateEnd = layout.IndexOf('}', layout.IndexOf('{', gateStart + gate.Length));
-        Assert.True(layout.IndexOf(link, StringComparison.Ordinal) > gateEnd);
+        Assert.Equal(1, CountOccurrences(nav, link));
+        var lastGate = nav.LastIndexOf("@if (canProgram)", StringComparison.Ordinal);
+        Assert.True(nav.IndexOf(link, StringComparison.Ordinal) > nav.IndexOf('}', lastGate));
         Assert.Contains("asp-page=\"/Materials/OpenNestRules/Index\">OpenNest material rules</a>", ReadPage("Materials", "Index.cshtml"));
     }
 

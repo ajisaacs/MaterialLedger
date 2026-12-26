@@ -84,6 +84,26 @@ public sealed class WorkboardPageTests
         Assert.Contains(">10 open</span>", html);
     }
 
+    [Theory]
+    [InlineData("Operator", true, false)]
+    [InlineData("Programmer", false, true)]
+    [InlineData("Manager", true, true)]
+    public async Task Menu_offers_each_role_only_the_pages_it_can_open(string role, bool recordsCuts, bool managesStock)
+    {
+        await using var factory = new WorkboardFactory(NestIsCut);
+        using var client = factory.CreateClientFor(role);
+
+        var html = await GetWorkboardAsync(client);
+
+        // Once in the sidebar and once in the phone menu.
+        Assert.Equal(2, Regex.Matches(html, ">Racks</a>").Count);
+        Assert.Equal(recordsCuts ? 2 : 0, Regex.Matches(html, ">Cut results</a>").Count);
+        foreach (var label in new[] { "Order material", "Vendors" })
+            Assert.Equal(managesStock ? 2 : 0, Regex.Matches(html, $">{label}</a>").Count);
+        var count = await client.GetAsync("/Census/NewOpeningBalance");
+        Assert.Equal(managesStock ? HttpStatusCode.OK : HttpStatusCode.Forbidden, count.StatusCode);
+    }
+
     [Fact]
     public async Task Workboard_says_when_no_cut_is_waiting()
     {

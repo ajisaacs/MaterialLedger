@@ -81,6 +81,21 @@
   background: var(--hover);
   color: var(--ink);
 }
+.nav-more {
+  border-top: 1px solid var(--rail-line);
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+}
+.nav-more summary {
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 0.45rem 0.6rem;
+}
+.nav-more summary:hover {
+  background: var(--hover);
+}
 .primary-nav a[aria-current="page"] {
   background: var(--blue-tint);
   color: var(--blue-dark);

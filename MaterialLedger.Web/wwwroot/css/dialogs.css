@@ -27,17 +27,6 @@
   margin: 0;
   padding: 0.2rem 0.45rem;
 }
-.sheet-entry-form {
-  max-width: none !important;
-}
-.sheet-entry-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.sheet-entry-grid label,
-.sheet-entry-form > label {
-  display: flex;
-}
 .checkbox-label {
   align-items: center;
   flex-direction: row !important;
@@ -50,27 +39,4 @@
 }
 .dialog-actions button {
   margin: 0;
-}
-.sheet-entry-log {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  margin-bottom: 0.9rem;
-  max-height: 8rem;
-  overflow-y: auto;
-  padding: 0.7rem 0.9rem;
-}
-.sheet-entry-log p {
-  margin: 0 0 0.4rem;
-}
-.sheet-entry-log ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.sheet-entry-log li {
-  border-top: 1px solid var(--line);
-  padding: 0.3rem 0;
-}
-.sheet-entry-log li:first-child {
-  border-top: none;
 }

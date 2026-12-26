@@ -1,55 +1,43 @@
-@* MaterialLedger.Web/Pages/Census/NewOpeningBalance.cshtml *@
 @page
 @model MaterialLedger.Web.Pages.Census.NewOpeningBalanceModel
-@using MaterialLedger.Web.Shared
-@{ Layout = "Shared/_Layout"; ViewData["Title"] = "Record counted balance"; }
-
-<header class="page-heading opening-balance-heading">
-    <p class="eyebrow">Inventory setup</p>
-    <h1>Record counted balance</h1>
-    <p>Add a new item to <strong>@Model.Location?.LocationCode</strong>. Record each distinct stack, sheet, or drop separately.</p>
-</header>
-
-@if (Model.ExistingActiveItems.Count > 0)
-{
-    <aside class="opening-balance-warning" aria-labelledby="existing-items-title">
-        <div>
-            <p class="eyebrow">Check before adding</p>
-            <h2 id="existing-items-title">Items already recorded here</h2>
-            <p>Only continue if this is a separate item. You can copy an item’s details to save time.</p>
-        </div>
-        <ul>
-        @foreach (var item in Model.ExistingActiveItems)
-        {
-            <li>
-                <div>
-                    <strong>@item.PublicItemCode</strong>
-                    <span>@item.MaterialSpec?.DisplayName &middot; @DisplayFormat.Quantity(item.QuantityOnHand) on hand &middot; @item.Status</span>
-                </div>
-                <a asp-page="NewOpeningBalance" asp-route-locationId="@Model.LocationId" asp-route-copyFromItemId="@item.InventoryItemId">Copy details<span class="visually-hidden"> for @item.PublicItemCode</span></a>
-            </li>
-        }
-        </ul>
-    </aside>
+@using MaterialLedger.Data.Models
+@{
+    Layout = "Shared/_Layout"; ViewData["Title"] = "Count material";
+    var moreOpen = Model.IsQuarantined || !string.IsNullOrWhiteSpace(Model.Notes) || Model.ShapeClassification != ShapeClassification.Rectangular;
 }
 
+<header class="page-heading opening-balance-heading">
+    <h1>Count material</h1>
+    <p>Add what is already on the floor, one stack, sheet, or drop at a time. The slot and material stay chosen for the next one.</p>
+</header>
+
+@if (TempData["CountMessage"] is string message)
+{
+    <p class="alert-success" role="status">@message</p>
+}
 @if (Model.Error is not null)
 {
     <p class="form-error" role="alert">@Model.Error</p>
 }
 
-<form method="post" class="opening-balance-form">
+<form method="post" action="/Census/NewOpeningBalance" class="opening-balance-form" autocomplete="off">
     @Html.AntiForgeryToken()
-    <input type="hidden" asp-for="LocationId" />
     <input type="hidden" asp-for="CorrelationId" />
 
-    <section class="opening-balance-section" aria-labelledby="material-title">
-        <div class="opening-balance-section-heading">
-            <div><p class="eyebrow">Step 1</p><h2 id="material-title">Choose material</h2></div>
-            <span>Required</span>
-        </div>
+    <section class="opening-balance-section">
         <div class="opening-balance-grid">
-            <label>Material family / grade / finish
+            <label class="opening-balance-wide">Slot
+                <select asp-for="LocationId" id="opening-balance-slot" required>
+                    <option value="">Choose slot</option>
+                    @foreach (var rack in Model.Slots.GroupBy(x => x.ParentInventoryLocation!.DisplayName))
+                    {
+                        <optgroup label="@rack.Key">
+                            @foreach (var slot in rack) { <option value="@slot.InventoryLocationId">@slot.LocationCode</option> }
+                        </optgroup>
+                    }
+                </select>
+            </label>
+            <label>Material
                 <select id="opening-balance-material" required>
                     <option value="">Choose material</option>
                     @foreach (var material in Model.AvailableSpecs.GroupBy(spec => $"{spec.MaterialFamily}|{spec.Grade}|{spec.Finish}"))
@@ -69,44 +57,30 @@
                 </select>
             </label>
         </div>
-        <p class="opening-balance-catalog-link">Need a material that is not listed? <a asp-page="/Materials/Index">Add it to the material catalog</a>.</p>
-    </section>
-
-    <section class="opening-balance-section" aria-labelledby="item-title">
-        <div class="opening-balance-section-heading">
-            <div><p class="eyebrow">Step 2</p><h2 id="item-title">Describe the item</h2></div>
-            <span>Required fields marked</span>
+        <label class="opening-balance-check"><input type="checkbox" asp-for="IsDrop" id="opening-balance-is-drop" /> This is a drop</label>
+        <div class="opening-balance-grid opening-balance-dimensions-grid">
+            <label id="opening-balance-quantity-label">Sheets <input asp-for="Quantity" id="opening-balance-quantity" type="number" step="1" min="1" inputmode="numeric" required /></label>
+            <label>Width (in) <input asp-for="UsableWidthIn" id="opening-balance-width" type="number" step="0.001" min="0.001" inputmode="decimal" /></label>
+            <label>Length (in) <input asp-for="UsableLengthIn" id="opening-balance-length" type="number" step="0.001" min="0.001" inputmode="decimal" /></label>
         </div>
-        <div class="opening-balance-grid opening-balance-grid--quantity">
-            <label id="opening-balance-quantity-label">Quantity <input asp-for="Quantity" id="opening-balance-quantity" type="number" step="1" min="1" inputmode="numeric" required /><small>1 is a single sheet; more than 1 is recorded as a bundle</small></label>
-        </div>
-
-        <fieldset class="opening-balance-kind">
-            <legend class="visually-hidden">Item type</legend>
-            <label class="opening-balance-quarantine"><input type="checkbox" asp-for="IsDrop" id="opening-balance-is-drop" /><span><strong>This is a drop / remnant</strong><small>Cut from another sheet, not a full uncut sheet. Locks quantity to 1 and requires the usable dimensions below.</small></span></label>
-        </fieldset>
-
-        <div class="opening-balance-grid opening-balance-dimensions-grid" id="opening-balance-dimensions">
+        <details class="opening-balance-more" open="@moreOpen">
+            <summary>Shape, quarantine, notes</summary>
             <label>Shape
                 <select asp-for="ShapeClassification">
                     <option value="Rectangular">Rectangular</option>
-                    <option value="IrregularConservativeRectangle">Irregular (conservative rectangle)</option>
+                    <option value="IrregularConservativeRectangle">Irregular (size is the largest usable rectangle)</option>
                     <option value="Unknown">Unknown</option>
                 </select>
             </label>
-            <label>Usable width <span class="input-with-unit"><input asp-for="UsableWidthIn" id="opening-balance-width" type="number" step="0.001" min="0" inputmode="decimal" /><small>in</small></span></label>
-            <label>Usable length <span class="input-with-unit"><input asp-for="UsableLengthIn" id="opening-balance-length" type="number" step="0.001" min="0" inputmode="decimal" /><small>in</small></span></label>
-        </div>
+            <label class="opening-balance-check"><input type="checkbox" asp-for="IsQuarantined" /> Quarantine: bent, rusted, or doubtful, so it can't be used yet</label>
+            <label>Notes <textarea asp-for="Notes" maxlength="1000"></textarea></label>
+        </details>
+        <button type="submit" class="button button-primary">Save and count next</button>
+        <p class="opening-balance-catalog-link">Material not listed? <a asp-page="/Materials/Index">Add it to the material catalog</a>.</p>
     </section>
-
-    <section class="opening-balance-section opening-balance-notes" aria-labelledby="notes-title">
-        <div><p class="eyebrow">Step 3</p><h2 id="notes-title">Availability and notes</h2></div>
-        <label class="opening-balance-quarantine"><input type="checkbox" asp-for="IsQuarantined" /><span><strong>Quarantine this item</strong><small>Use for bent sheets, surface rust, or other potentially correctable defects.</small></span></label>
-        <label>Notes <textarea asp-for="Notes" maxlength="1000" placeholder="Optional count, condition, or identification notes"></textarea></label>
-    </section>
-
-    <div class="opening-balance-submit"><button type="submit">Save counted balance</button></div>
 </form>
+<div id="slot-items" aria-live="polite"><partial name="_SlotItems" model="Model.InSlot" /></div>
+
 <script src="~/js/dependent-select.js" asp-append-version="true"></script>
 <script>
     initDependentSelect(document.getElementById('opening-balance-material'), document.getElementById('opening-balance-thickness'), 'materialKey');
@@ -118,15 +92,28 @@
         var length = document.getElementById('opening-balance-length');
 
         function sync() {
-            var drop = isDrop.checked;
-            quantity.disabled = drop;
-            quantity.required = !drop;
-            if (drop) quantity.value = '1';
-            width.required = drop;
-            length.required = drop;
+            document.getElementById('opening-balance-quantity-label').hidden = quantity.disabled = isDrop.checked;
+            // A size is optional for full sheets, but half a size is never useful.
+            width.required = isDrop.checked || length.value !== '';
+            length.required = isDrop.checked || width.value !== '';
         }
-
-        isDrop.addEventListener('change', sync);
+        [isDrop, width, length].forEach(function (input) { input.addEventListener('input', sync); });
         sync();
+
+        var slot = document.getElementById('opening-balance-slot');
+        var items = document.getElementById('slot-items');
+        slot.addEventListener('change', async function () {
+            var chosen = slot.value;
+            items.replaceChildren();
+            if (!chosen) return;
+            try {
+                var response = await fetch('/Census/NewOpeningBalance?handler=SlotItems&locationId=' + encodeURIComponent(chosen));
+                if (!response.ok) throw new Error();
+                var html = await response.text();
+                if (slot.value === chosen) items.innerHTML = html;
+            } catch {
+                if (slot.value === chosen) items.textContent = 'Could not load what is already in this slot.';
+            }
+        });
     })();
 </script>

@@ -1,0 +1,21 @@
+@model MaterialLedger.Web.Pages.Census.SlotItems?
+@using MaterialLedger.Web.Shared
+@if (Model is { Items.Count: > 0 })
+{
+    <aside class="opening-balance-warning" aria-labelledby="existing-items-title">
+        <h2 id="existing-items-title">Already recorded in @Model.LocationCode</h2>
+        <p>Only add what is not in this list.</p>
+        <ul>
+        @foreach (var item in Model.Items.OrderByDescending(x => x.InventoryItemId))
+        {
+            <li>
+                <div>
+                    <strong><a asp-page="/Inventory/Details" asp-route-id="@item.InventoryItemId">@item.PublicItemCode</a></strong>
+                    <span>@item.MaterialSpec?.DisplayName &middot; @DisplayFormat.Quantity(item.QuantityOnHand) on hand@(item.UsableWidthIn is { } w && item.UsableLengthIn is { } l ? $" · {DisplayFormat.Quantity(w)} × {DisplayFormat.Quantity(l)} in" : "") &middot; @item.Status</span>
+                </div>
+                <a asp-page="/Census/NewOpeningBalance" asp-route-locationId="@Model.LocationId" asp-route-copyFromItemId="@item.InventoryItemId">Copy details<span class="visually-hidden"> for @item.PublicItemCode</span></a>
+            </li>
+        }
+        </ul>
+    </aside>
+}

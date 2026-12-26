@@ -11,19 +11,19 @@ public sealed class ReceivingEntryPresentationTests
 
         Assert.Contains("Receive delivery", page);
         Assert.Contains("asp-page=\"/Receiving/SelectLocation\"", page);
-        Assert.Contains("Count existing material", page);
-        Assert.Contains("asp-page=\"/Census/SelectSlot\"", page);
+        Assert.Contains("Count material", page);
+        Assert.Contains("asp-page=\"/Census/NewOpeningBalance\"", page);
     }
 
     [Fact]
     public void Navigation_offers_delivery_receipt_and_existing_material_count_as_distinct_actions()
     {
-        var layout = ReadPage("Shared", "_Layout.cshtml");
+        var layout = ReadPage("Shared", "_PrimaryNav.cshtml");
 
         Assert.Contains("Receive delivery", layout);
         Assert.Contains("asp-page=\"/Receiving/SelectLocation\"", layout);
-        Assert.Contains("Count existing material", layout);
-        Assert.Contains("asp-page=\"/Census/SelectSlot\"", layout);
+        Assert.Contains("Count material", layout);
+        Assert.Contains("asp-page=\"/Census/NewOpeningBalance\"", layout);
     }
 
     [Fact]
@@ -34,18 +34,7 @@ public sealed class ReceivingEntryPresentationTests
         Assert.Contains("Receive delivery", page);
         Assert.Contains("Receive delivery here", page);
         Assert.DoesNotContain("Record opening balance", page);
-        Assert.DoesNotContain("Count existing material", page);
-    }
-
-    [Fact]
-    public void Existing_material_count_picker_is_limited_to_counted_balance()
-    {
-        var page = ReadPage("Census", "SelectSlot.cshtml");
-
-        Assert.Contains("Count existing material", page);
-        Assert.Contains("Record counted balance", page);
-        Assert.DoesNotContain("Receive material", page);
-        Assert.DoesNotContain("Receive delivery", page);
+        Assert.DoesNotContain("Count material", page);
     }
 
     [Fact]
@@ -55,7 +44,7 @@ public sealed class ReceivingEntryPresentationTests
 
         Assert.Contains("Receive another delivery", page);
         Assert.Contains("asp-page=\"/Receiving/SelectLocation\"", page);
-        Assert.DoesNotContain("asp-page=\"/Census/SelectSlot\"", page);
+        Assert.DoesNotContain("asp-page=\"/Census/NewOpeningBalance\"", page);
     }
 
     private static string ReadPage(params string[] pathSegments) => File.ReadAllText(

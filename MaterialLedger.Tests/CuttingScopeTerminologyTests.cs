@@ -7,14 +7,13 @@ public sealed class CuttingScopeTerminologyTests
     [Fact]
     public void Operator_facing_workflow_copy_is_cutting_wide_not_laser_specific()
     {
-        var layout = ReadPage("Shared", "_Layout.cshtml");
+        var layout = ReadPage("Shared", "_PrimaryNav.cshtml");
         var hold = ReadPage("Reservations", "Create.cshtml");
         var search = ReadPage("Inventory", "Search.cshtml");
         var closeout = ReadPage("Closeout", "Index.cshtml");
         var details = ReadPage("Reservations", "Details.cshtml");
         var controlBoard = ReadPage("Index.cshtml");
 
-        Assert.Contains("<p>Operations</p>", layout);
         Assert.Contains("<p class=\"eyebrow\">Cutting workflow</p>", hold);
         Assert.Contains("<p class=\"eyebrow\">Cutting workflow</p>", search);
         Assert.Contains("<p class=\"eyebrow\">Cutting work queue</p>", closeout);
