@@ -27,6 +27,7 @@ public class MaterialLedgerDbContext(DbContextOptions<MaterialLedgerDbContext> o
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<MaterialException> MaterialExceptions => Set<MaterialException>();
     public DbSet<Vendor> Vendors => Set<Vendor>();
+    public DbSet<VendorContact> VendorContacts => Set<VendorContact>();
     public DbSet<VendorPart> VendorParts => Set<VendorPart>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -74,6 +75,17 @@ public class MaterialLedgerDbContext(DbContextOptions<MaterialLedgerDbContext> o
             e.Property(x => x.Notes).HasMaxLength(1000);
             e.HasIndex(x => x.NormalizedName).IsUnique();
             e.ToTable(t => t.HasCheckConstraint("CK_Vendor_Name_NotBlank", "LEN(LTRIM(RTRIM([Name]))) > 0"));
+        });
+
+        modelBuilder.Entity<VendorContact>(e =>
+        {
+            e.HasKey(x => x.VendorContactId);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Role).HasMaxLength(100);
+            e.Property(x => x.Email).HasMaxLength(320);
+            e.Property(x => x.Phone).HasMaxLength(50);
+            e.ToTable(t => t.HasCheckConstraint("CK_VendorContact_NotBlank", "LEN(LTRIM(RTRIM(CONCAT([Name], [Email], [Phone])))) > 0"));
+            e.HasOne<Vendor>().WithMany(x => x.Contacts).HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<VendorPart>(e =>

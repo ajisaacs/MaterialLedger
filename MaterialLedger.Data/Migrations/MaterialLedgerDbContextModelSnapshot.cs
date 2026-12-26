@@ -1040,6 +1040,46 @@ namespace MaterialLedger.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MaterialLedger.Data.Models.VendorContact", b =>
+                {
+                    b.Property<long>("VendorContactId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("VendorContactId"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<long>("VendorId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("VendorContactId");
+
+                    b.HasIndex("VendorId");
+
+                    b.ToTable("VendorContacts", "material", t =>
+                        {
+                            t.HasCheckConstraint("CK_VendorContact_NotBlank", "LEN(LTRIM(RTRIM(CONCAT([Name], [Email], [Phone])))) > 0");
+                        });
+                });
+
             modelBuilder.Entity("MaterialLedger.Data.Models.VendorPart", b =>
                 {
                     b.Property<long>("VendorPartId")
@@ -1443,6 +1483,15 @@ namespace MaterialLedger.Data.Migrations
                     b.Navigation("VendorPart");
                 });
 
+            modelBuilder.Entity("MaterialLedger.Data.Models.VendorContact", b =>
+                {
+                    b.HasOne("MaterialLedger.Data.Models.Vendor", null)
+                        .WithMany("Contacts")
+                        .HasForeignKey("VendorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MaterialLedger.Data.Models.VendorPart", b =>
                 {
                     b.HasOne("MaterialLedger.Data.Models.Vendor", "Vendor")
@@ -1472,6 +1521,11 @@ namespace MaterialLedger.Data.Migrations
             modelBuilder.Entity("MaterialLedger.Data.Models.PurchaseOrderLine", b =>
                 {
                     b.Navigation("LocationAllocations");
+                });
+
+            modelBuilder.Entity("MaterialLedger.Data.Models.Vendor", b =>
+                {
+                    b.Navigation("Contacts");
                 });
 #pragma warning restore 612, 618
         }
