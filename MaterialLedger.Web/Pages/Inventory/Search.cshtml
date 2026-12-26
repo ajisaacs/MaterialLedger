@@ -3,20 +3,11 @@
 @using MaterialLedger.Data.Models
 @using MaterialLedger.Web.Shared
 @{ Layout = "Shared/_Layout"; }
-@{
-    var filterCount = new[]
-    {
-        Model.FilterMaterialFamilies, Model.FilterGrades, Model.FilterFinishes,
-        Model.FilterThicknesses, Model.FilterItemKinds, Model.FilterLocationCodes,
-        Model.MinUsableWidthIn is not null || Model.MinUsableLengthIn is not null,
-        !string.IsNullOrWhiteSpace(Model.Q), !Model.AvailableOnly
-    }.Count(x => x);
-}
 
 <header class="page-heading">
     <p class="eyebrow">Cutting workflow</p>
     <h1>Find material</h1>
-    <p>Choose material attributes, then hold the selected stock for work.</p>
+    <p>Search for stock, then hold it for work or record that it was used.</p>
 </header>
 @if (TempData["Message"] is string message)
 {
@@ -28,65 +19,33 @@
     <p class="alert-success" role="status">@itemMessage</p>
 }
 
-<form method="get" class="inventory-search-bar" id="inventory-search-form" aria-label="Inventory search filters">
+<form method="get" class="inventory-search-bar" id="inventory-search-form" aria-label="Search stock">
     <div class="inventory-text-search">
         <label class="visually-hidden" for="inventory-text">Material, grade, finish, item code, or location</label>
         <input id="inventory-text" asp-for="Q" type="search" placeholder="Material, grade, finish, item code, or location" />
         <button type="submit" class="button button-primary">Search</button>
     </div>
-    <div class="inventory-filter-toolbar">
-        <span class="inventory-filter-label">Filter:</span>
-        <a class="clear-filters" asp-page="/Inventory/Search">Reset</a>
-    </div>
-
-    <div class="inventory-filter-columns" aria-label="Selectable inventory filter columns">
-        <button type="button" class="inventory-filter-column @(Model.FilterMaterialFamilies ? "is-filtered" : "")" data-filter-dialog="material-family-filter-dialog">
-            <span>Material</span><strong>@(Model.FilterMaterialFamilies ? $"{Model.MaterialFamilies.Count} selected" : "All")</strong>
-        </button>
-        <button type="button" class="inventory-filter-column @(Model.FilterGrades ? "is-filtered" : "")" data-filter-dialog="grade-filter-dialog">
-            <span>Grade</span><strong>@(Model.FilterGrades ? $"{Model.Grades.Count} selected" : "All")</strong>
-        </button>
-        <button type="button" class="inventory-filter-column @(Model.FilterFinishes ? "is-filtered" : "")" data-filter-dialog="finish-filter-dialog">
-            <span>Finish</span><strong>@(Model.FilterFinishes ? $"{Model.Finishes.Count} selected" : "All")</strong>
-        </button>
-        <button type="button" class="inventory-filter-column @(Model.FilterThicknesses ? "is-filtered" : "")" data-filter-dialog="thickness-filter-dialog">
-            <span>Thickness</span><strong>@(Model.FilterThicknesses ? $"{Model.ThicknessesIn.Count} selected" : "All")</strong>
-        </button>
-        <button type="button" class="inventory-filter-column @(Model.FilterItemKinds ? "is-filtered" : "")" data-filter-dialog="kind-filter-dialog">
-            <span>Kind</span><strong>@(Model.FilterItemKinds ? $"{Model.ItemKinds.Count} selected" : "All")</strong>
-        </button>
-        <button type="button" class="inventory-filter-column @(Model.FilterLocationCodes ? "is-filtered" : "")" data-filter-dialog="location-filter-dialog">
-            <span>Location</span><strong>@(Model.FilterLocationCodes ? $"{Model.LocationCodes.Count} selected" : "All")</strong>
-        </button>
-        <button type="button" class="inventory-filter-column @((Model.MinUsableWidthIn is not null || Model.MinUsableLengthIn is not null) ? "is-filtered" : "")" data-filter-dialog="size-filter-dialog">
-            <span>Size</span><strong>@(Model.MinUsableWidthIn is not null || Model.MinUsableLengthIn is not null ? $"≥ {Model.MinUsableWidthIn?.ToString() ?? "any"} × {Model.MinUsableLengthIn?.ToString() ?? "any"}" : "Any")</strong>
-        </button>
-    </div>
-
+    <label>Thickness
+        <select asp-for="ThicknessIn" data-submit-on-change>
+            <option value="">Any</option>
+            @foreach (var thickness in Model.Thicknesses) { <option value="@thickness" selected="@(thickness == Model.ThicknessIn)">@DisplayFormat.Thickness(thickness, null)</option> }
+        </select>
+    </label>
+    <label>Kind
+        <select asp-for="Kind" data-submit-on-change>
+            <option value="">Sheets and drops</option>
+            <option value="Sheets">Full sheets</option>
+            <option value="Drops">Drops</option>
+        </select>
+    </label>
+    <fieldset class="inventory-size">
+        <legend>At least (in)</legend>
+        <input asp-for="MinUsableWidthIn" type="number" step="0.001" min="0" inputmode="decimal" aria-label="Minimum width in inches" />
+        <span aria-hidden="true">×</span>
+        <input asp-for="MinUsableLengthIn" type="number" step="0.001" min="0" inputmode="decimal" aria-label="Minimum length in inches" />
+    </fieldset>
     <label class="available-toggle"><input asp-for="AvailableOnly" type="checkbox" data-submit-on-change /> Available only</label>
-    <span class="filter-summary">@(filterCount == 0 ? "Showing all available inventory" : $"{filterCount} filter{(filterCount == 1 ? "" : "s")} applied")</span>
-
-    @await Html.PartialAsync("_InventoryOptionFilter", new InventoryOptionFilterViewModel("material-family-filter-dialog", "Material", "FilterMaterialFamilies", "MaterialFamilies", Model.FilterMaterialFamilies, Model.MaterialFamilies, Model.FilterOptions.MaterialFamilies.Select(x => new InventoryOptionFilterChoice(x, x))))
-    @await Html.PartialAsync("_InventoryOptionFilter", new InventoryOptionFilterViewModel("grade-filter-dialog", "Grade", "FilterGrades", "Grades", Model.FilterGrades, Model.Grades, Model.FilterOptions.Grades.Select(x => new InventoryOptionFilterChoice(x, x))))
-    @await Html.PartialAsync("_InventoryOptionFilter", new InventoryOptionFilterViewModel("finish-filter-dialog", "Finish", "FilterFinishes", "Finishes", Model.FilterFinishes, Model.Finishes, Model.FilterOptions.Finishes.Select(x => new InventoryOptionFilterChoice(x, x))))
-    @await Html.PartialAsync("_InventoryOptionFilter", new InventoryOptionFilterViewModel("thickness-filter-dialog", "Thickness", "FilterThicknesses", "ThicknessesIn", Model.FilterThicknesses, Model.ThicknessesIn.Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)), Model.FilterOptions.ThicknessesIn.Select(x => new InventoryOptionFilterChoice(x.ToString(System.Globalization.CultureInfo.InvariantCulture), DisplayFormat.Thickness(x, null)))))
-    @await Html.PartialAsync("_InventoryOptionFilter", new InventoryOptionFilterViewModel("kind-filter-dialog", "Kind", "FilterItemKinds", "ItemKinds", Model.FilterItemKinds, Model.ItemKinds.Select(x => x.ToString()), Model.FilterOptions.ItemKinds.Select(x => new InventoryOptionFilterChoice(x.ToString(), x switch { InventoryItemKind.FullSheetBundle => "Full sheet / bundle", InventoryItemKind.FullSheet => "Single full sheet", _ => "Drop" }))))
-    @await Html.PartialAsync("_InventoryOptionFilter", new InventoryOptionFilterViewModel("location-filter-dialog", "Location", "FilterLocationCodes", "LocationCodes", Model.FilterLocationCodes, Model.LocationCodes, Model.FilterOptions.LocationCodes.Select(x => new InventoryOptionFilterChoice(x, x))))
-    <dialog id="size-filter-dialog" class="inventory-option-dialog" aria-labelledby="size-filter-dialog-title">
-        <div class="dialog-heading">
-            <div><p class="eyebrow">Inventory search</p><h2 id="size-filter-dialog-title">Minimum usable size</h2><p>Only show inventory at least this wide and long.</p></div>
-            <button class="dialog-close" type="button" data-close-filter aria-label="Close size filter">×</button>
-        </div>
-        <fieldset class="dimension-filter size-filter-fields">
-            <legend>Minimum usable size (in)</legend>
-            <div class="size-filter-grid">
-                <label class="size-filter-side">Width <input asp-for="MinUsableWidthIn" type="number" step="0.001" /></label>
-                <div class="size-filter-separator" aria-hidden="true">×</div>
-                <label class="size-filter-side">Length <input asp-for="MinUsableLengthIn" type="number" step="0.001" /></label>
-            </div>
-        </fieldset>
-        <div class="dialog-actions"><button type="button" class="button button-primary" data-apply-filter>Done</button></div>
-    </dialog>
+    <a class="clear-filters" asp-page="/Inventory/Search">Clear</a>
 </form>
 
 <p class="result-count">@Model.Results.Count @(Model.StaleOnly ? "unconfirmed" : "matching") item@(Model.Results.Count == 1 ? "" : "s")</p>
@@ -149,29 +108,5 @@ else
 }
 
 <script>
-(() => {
-  document.querySelectorAll('[data-filter-dialog]').forEach(button => button.addEventListener('click', () => document.getElementById(button.dataset.filterDialog).showModal()));
-  document.querySelectorAll('.inventory-option-dialog').forEach(dialog => {
-    const checkboxes = [...dialog.querySelectorAll('input[type="checkbox"]')];
-    const active = dialog.querySelector('input[type="hidden"]');
-    const count = dialog.querySelector('[data-selection-count]');
-    const update = () => {
-      if (!active || !count) return;
-      const selected = checkboxes.filter(x => x.checked).length;
-      active.value = selected ? 'true' : 'false';
-      count.textContent = `${selected} selected`;
-    };
-    dialog.querySelector('[data-select-all]')?.addEventListener('click', () => { checkboxes.forEach(x => x.checked = true); update(); });
-    dialog.querySelector('[data-deselect-all]')?.addEventListener('click', () => { checkboxes.forEach(x => x.checked = false); update(); });
-    checkboxes.forEach(x => x.addEventListener('change', update));
-    dialog.querySelector('[data-close-filter]').addEventListener('click', () => dialog.close());
-    dialog.querySelector('[data-apply-filter]').addEventListener('click', () => {
-      update();
-      dialog.close();
-      document.getElementById('inventory-search-form').requestSubmit();
-    });
-    update();
-  });
-  document.querySelectorAll('[data-submit-on-change]').forEach(input => input.addEventListener('change', () => document.getElementById('inventory-search-form').requestSubmit()));
-})();
+    document.querySelectorAll('[data-submit-on-change]').forEach(input => input.addEventListener('change', () => input.form.requestSubmit()));
 </script>

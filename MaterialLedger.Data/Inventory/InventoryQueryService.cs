@@ -19,23 +19,11 @@ public record InventoryFilter(
     decimal? MinUsableLengthIn,
     string? LocationCode,
     bool AvailableOnly,
-    IReadOnlyCollection<string>? MaterialFamilies = null,
-    IReadOnlyCollection<string>? Grades = null,
-    IReadOnlyCollection<string>? Finishes = null,
-    IReadOnlyCollection<decimal>? ThicknessesIn = null,
     IReadOnlyCollection<InventoryItemKind>? ItemKinds = null,
-    IReadOnlyCollection<string>? LocationCodes = null,
     IReadOnlyCollection<long>? MaterialSpecIds = null,
     string? SearchText = null,
-    bool StaleOnly = false);
-
-public sealed record InventoryFilterOptions(
-    IReadOnlyList<string> MaterialFamilies,
-    IReadOnlyList<string> Grades,
-    IReadOnlyList<string> Finishes,
-    IReadOnlyList<decimal> ThicknessesIn,
-    IReadOnlyList<InventoryItemKind> ItemKinds,
-    IReadOnlyList<string> LocationCodes);
+    bool StaleOnly = false,
+    bool SizeEitherWay = false);
 
 public class InventoryItemSummary
 {
@@ -154,24 +142,16 @@ public class InventoryQueryService(MaterialLedgerDbContext db, int freshnessThre
             if (filter.MaterialSpecIds is not null)
                 query = query.Where(x => filter.MaterialSpecIds.Contains(x.spec.MaterialSpecId));
 
-            if (filter.MaterialFamilies is not null)
-                query = query.Where(x => filter.MaterialFamilies.Contains(x.spec.MaterialFamily));
-            else if (!string.IsNullOrWhiteSpace(filter.MaterialFamily))
+            if (!string.IsNullOrWhiteSpace(filter.MaterialFamily))
                 query = query.Where(x => EF.Functions.Like(x.spec.MaterialFamily, $"%{filter.MaterialFamily}%"));
 
-            if (filter.Grades is not null)
-                query = query.Where(x => x.spec.Grade != null && filter.Grades.Contains(x.spec.Grade));
-            else if (!string.IsNullOrWhiteSpace(filter.Grade))
+            if (!string.IsNullOrWhiteSpace(filter.Grade))
                 query = query.Where(x => x.spec.Grade != null && EF.Functions.Like(x.spec.Grade, $"%{filter.Grade}%"));
 
-            if (filter.Finishes is not null)
-                query = query.Where(x => x.spec.Finish != null && filter.Finishes.Contains(x.spec.Finish));
-            else if (!string.IsNullOrWhiteSpace(filter.Finish))
+            if (!string.IsNullOrWhiteSpace(filter.Finish))
                 query = query.Where(x => x.spec.Finish != null && EF.Functions.Like(x.spec.Finish, $"%{filter.Finish}%"));
 
-            if (filter.ThicknessesIn is not null)
-                query = query.Where(x => filter.ThicknessesIn.Contains(x.spec.ThicknessIn));
-            else if (filter.ThicknessIn is not null)
+            if (filter.ThicknessIn is not null)
                 query = query.Where(x => x.spec.ThicknessIn == filter.ThicknessIn);
 
             if (filter.ItemKinds is not null)
@@ -179,14 +159,20 @@ public class InventoryQueryService(MaterialLedgerDbContext db, int freshnessThre
             else if (filter.ItemKind is not null)
                 query = query.Where(x => x.item.ItemKind == filter.ItemKind);
 
-            if (filter.MinUsableWidthIn is not null)
+            if (filter.SizeEitherWay)
+            {
+                var width = filter.MinUsableWidthIn ?? 0;
+                var length = filter.MinUsableLengthIn ?? 0;
+                if (width > 0 || length > 0)
+                    query = query.Where(x => (x.item.UsableWidthIn >= width && x.item.UsableLengthIn >= length)
+                        || (x.item.UsableWidthIn >= length && x.item.UsableLengthIn >= width));
+            }
+            else if (filter.MinUsableWidthIn is not null)
                 query = query.Where(x => x.item.UsableWidthIn != null && x.item.UsableWidthIn >= filter.MinUsableWidthIn);
-            if (filter.MinUsableLengthIn is not null)
+            if (!filter.SizeEitherWay && filter.MinUsableLengthIn is not null)
                 query = query.Where(x => x.item.UsableLengthIn != null && x.item.UsableLengthIn >= filter.MinUsableLengthIn);
 
-            if (filter.LocationCodes is not null)
-                query = query.Where(x => filter.LocationCodes.Contains(x.location.LocationCode));
-            else if (!string.IsNullOrWhiteSpace(filter.LocationCode))
+            if (!string.IsNullOrWhiteSpace(filter.LocationCode))
                 query = query.Where(x => x.location.LocationCode == filter.LocationCode);
         }
 
@@ -210,24 +196,12 @@ public class InventoryQueryService(MaterialLedgerDbContext db, int freshnessThre
             : query.Select(x => new ItemRow(x.item, x.spec, x.location, x.observer, 0));
     }
 
-    public async Task<InventoryFilterOptions> GetFilterOptionsAsync()
-    {
-        var rows = await (from item in db.InventoryItems
-                          join spec in db.MaterialSpecs on item.MaterialSpecId equals spec.MaterialSpecId
-                          join location in db.InventoryLocations on item.InventoryLocationId equals location.InventoryLocationId
-                          where item.Status != InventoryItemStatus.Depleted && item.Status != InventoryItemStatus.Scrapped
-                          select new { spec.MaterialFamily, spec.Grade, spec.Finish, spec.ThicknessIn, item.ItemKind, location.LocationCode })
-            .AsNoTracking()
-            .ToListAsync();
-
-        return new InventoryFilterOptions(
-            rows.Select(x => x.MaterialFamily).Distinct().OrderBy(x => x).ToList(),
-            rows.Where(x => !string.IsNullOrWhiteSpace(x.Grade)).Select(x => x.Grade!).Distinct().OrderBy(x => x).ToList(),
-            rows.Where(x => !string.IsNullOrWhiteSpace(x.Finish)).Select(x => x.Finish!).Distinct().OrderBy(x => x).ToList(),
-            rows.Select(x => x.ThicknessIn).Distinct().OrderBy(x => x).ToList(),
-            rows.Select(x => x.ItemKind).Distinct().OrderBy(x => x.ToString()).ToList(),
-            rows.Select(x => x.LocationCode).Distinct().OrderBy(x => x).ToList());
-    }
+    /// <summary>Every thickness in stock, thinnest first.</summary>
+    public async Task<IReadOnlyList<decimal>> GetThicknessesInStockAsync() =>
+        await (from item in db.InventoryItems
+               join spec in db.MaterialSpecs on item.MaterialSpecId equals spec.MaterialSpecId
+               where item.Status != InventoryItemStatus.Depleted && item.Status != InventoryItemStatus.Scrapped
+               select spec.ThicknessIn).Distinct().OrderBy(x => x).ToListAsync();
 
     private async Task<Dictionary<long, int>> LoadActiveCountsAsync()
     {

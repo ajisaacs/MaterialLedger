@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace MaterialLedger.Web.Pages.Inventory;
 
+public enum StockKind { Sheets, Drops }
+
 [Authorize]
 public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
 {
@@ -14,30 +16,21 @@ public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     /// <summary>Only items nobody has confirmed lately, which cannot be held until someone does.</summary>
     [BindProperty(SupportsGet = true)] public bool StaleOnly { get; set; }
+    [BindProperty(SupportsGet = true)] public decimal? ThicknessIn { get; set; }
+    /// <summary>The smallest piece that will do. It matches stock lying either way round.</summary>
+    [BindProperty(SupportsGet = true)] public decimal? MinUsableWidthIn { get; set; }
+    [BindProperty(SupportsGet = true)] public decimal? MinUsableLengthIn { get; set; }
+    /// <summary>Full sheets (single or bundled) or drops; both when null.</summary>
+    [BindProperty(SupportsGet = true)] public StockKind? Kind { get; set; }
+    [BindProperty(SupportsGet = true)] public bool AvailableOnly { get; set; } = true;
+
+    // Links from other pages and old bookmarks name these; they join the search text, where they can be seen and changed.
     [BindProperty(SupportsGet = true)] public string? MaterialFamily { get; set; }
     [BindProperty(SupportsGet = true)] public string? Grade { get; set; }
     [BindProperty(SupportsGet = true)] public string? Finish { get; set; }
-    [BindProperty(SupportsGet = true)] public decimal? ThicknessIn { get; set; }
-    [BindProperty(SupportsGet = true)] public InventoryItemKind? ItemKind { get; set; }
-    [BindProperty(SupportsGet = true)] public decimal? MinUsableWidthIn { get; set; }
-    [BindProperty(SupportsGet = true)] public decimal? MinUsableLengthIn { get; set; }
     [BindProperty(SupportsGet = true)] public string? LocationCode { get; set; }
-    [BindProperty(SupportsGet = true)] public bool AvailableOnly { get; set; } = true;
 
-    [BindProperty(SupportsGet = true)] public bool FilterMaterialFamilies { get; set; }
-    [BindProperty(SupportsGet = true)] public List<string> MaterialFamilies { get; set; } = [];
-    [BindProperty(SupportsGet = true)] public bool FilterGrades { get; set; }
-    [BindProperty(SupportsGet = true)] public List<string> Grades { get; set; } = [];
-    [BindProperty(SupportsGet = true)] public bool FilterFinishes { get; set; }
-    [BindProperty(SupportsGet = true)] public List<string> Finishes { get; set; } = [];
-    [BindProperty(SupportsGet = true)] public bool FilterThicknesses { get; set; }
-    [BindProperty(SupportsGet = true)] public List<decimal> ThicknessesIn { get; set; } = [];
-    [BindProperty(SupportsGet = true)] public bool FilterItemKinds { get; set; }
-    [BindProperty(SupportsGet = true)] public List<InventoryItemKind> ItemKinds { get; set; } = [];
-    [BindProperty(SupportsGet = true)] public bool FilterLocationCodes { get; set; }
-    [BindProperty(SupportsGet = true)] public List<string> LocationCodes { get; set; } = [];
-
-    public InventoryFilterOptions FilterOptions { get; private set; } = new([], [], [], [], [], []);
+    public IReadOnlyList<decimal> Thicknesses { get; private set; } = [];
     public List<InventoryItemSummary> Results { get; set; } = [];
     public bool CanReserve { get; set; }
     public bool CanRecordUse => User.IsInRole("Operator") || User.IsInRole("Manager");
@@ -47,18 +40,22 @@ public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
     public async Task OnGetAsync()
     {
         CanReserve = User.IsInRole("Programmer") || User.IsInRole("Manager");
-        NormalizeLegacySingleValueFilters();
-        FilterOptions = await inventoryQuery.GetFilterOptionsAsync();
-        var filter = new InventoryFilter(MaterialFamily, Grade, Finish, ThicknessIn, ItemKind,
-            MinUsableWidthIn, MinUsableLengthIn, LocationCode, AvailableOnly && !StaleOnly,
-            FilterMaterialFamilies ? MaterialFamilies : null,
-            FilterGrades ? Grades : null,
-            FilterFinishes ? Finishes : null,
-            FilterThicknesses ? ThicknessesIn : null,
-            FilterItemKinds ? ItemKinds : null,
-            FilterLocationCodes ? LocationCodes : null,
+        Q = string.Join(' ', new[] { Q, MaterialFamily, Grade, Finish, LocationCode }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        ModelState.Remove(nameof(Q)); // the box shows the joined text, not only what was posted
+        // A link can ask for a thickness that is out of stock; it must still show as chosen.
+        Thicknesses = (await inventoryQuery.GetThicknessesInStockAsync())
+            .Concat(ThicknessIn is { } chosen ? [chosen] : []).Distinct().Order().ToList();
+        var filter = new InventoryFilter(null, null, null, ThicknessIn, null,
+            MinUsableWidthIn, MinUsableLengthIn, null, AvailableOnly && !StaleOnly,
+            ItemKinds: Kind switch
+            {
+                StockKind.Sheets => [InventoryItemKind.FullSheetBundle, InventoryItemKind.FullSheet],
+                StockKind.Drops => [InventoryItemKind.Drop],
+                _ => null
+            },
             SearchText: Q,
-            StaleOnly: StaleOnly);
+            StaleOnly: StaleOnly,
+            SizeEitherWay: true);
         Results = (await inventoryQuery.SearchAsync(filter)).ToList();
         if (filter.AvailableOnly)
             HiddenStaleCount = await inventoryQuery.CountAsync(filter with { AvailableOnly = false, StaleOnly = true });
@@ -68,14 +65,4 @@ public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
     public string StaleOnlyUrl => Request.Path + QueryString.Create(Request.Query
         .Where(x => x.Key != nameof(StaleOnly))
         .Append(new(nameof(StaleOnly), "true")));
-
-    private void NormalizeLegacySingleValueFilters()
-    {
-        if (!string.IsNullOrWhiteSpace(MaterialFamily) && !FilterMaterialFamilies) { FilterMaterialFamilies = true; MaterialFamilies = [MaterialFamily]; }
-        if (!string.IsNullOrWhiteSpace(Grade) && !FilterGrades) { FilterGrades = true; Grades = [Grade]; }
-        if (!string.IsNullOrWhiteSpace(Finish) && !FilterFinishes) { FilterFinishes = true; Finishes = [Finish]; }
-        if (ThicknessIn is not null && !FilterThicknesses) { FilterThicknesses = true; ThicknessesIn = [ThicknessIn.Value]; }
-        if (ItemKind is not null && !FilterItemKinds) { FilterItemKinds = true; ItemKinds = [ItemKind.Value]; }
-        if (!string.IsNullOrWhiteSpace(LocationCode) && !FilterLocationCodes) { FilterLocationCodes = true; LocationCodes = [LocationCode]; }
-    }
 }
