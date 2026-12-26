@@ -59,7 +59,7 @@ public class ReceiveAllRowBuilderTests
     }
 
     [Fact]
-    public void BuildRows_UnallocatedRemainder_AddsUnselectedRow()
+    public void BuildRows_UnallocatedRemainder_AddsSelectedRowWithoutSlot()
     {
         var line = new PurchaseOrderLine
         {
@@ -78,7 +78,7 @@ public class ReceiveAllRowBuilderTests
         var rows = ReceiveAllModel.BuildRows(order);
 
         var row = Assert.Single(rows);
-        Assert.False(row.Selected);
+        Assert.True(row.Selected);
         Assert.Null(row.AllocationId);
         Assert.Null(row.LocationId);
         Assert.Equal(20m, row.Quantity);
@@ -112,7 +112,7 @@ public class ReceiveAllRowBuilderTests
         Assert.Equal(12m, allocationRow.Quantity);
 
         var remainderRow = rows[1];
-        Assert.False(remainderRow.Selected);
+        Assert.True(remainderRow.Selected);
         Assert.Null(remainderRow.AllocationId);
         Assert.Equal(8m, remainderRow.Quantity);
     }

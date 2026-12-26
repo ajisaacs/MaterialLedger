@@ -1,97 +1,114 @@
 @* MaterialLedger.Web/Pages/PurchaseOrders/ReceiveAll.cshtml *@
 @page "{id:long}"
 @model MaterialLedger.Web.Pages.PurchaseOrders.ReceiveAllModel
+@using MaterialLedger.Web.Pages.Shared
 @using MaterialLedger.Web.Shared
-@{ Layout = "Shared/_Layout"; }
+@{
+    Layout = "Shared/_Layout";
+    ViewData["Title"] = "Receive order";
+    var received = Model.ReceivedRows;
+}
 <header class="page-heading">
     <p class="eyebrow">Purchase orders</p>
-    <h1>Receive all — @Model.Order!.PurchaseOrderNumber — @Model.Order.Vendor?.Name</h1>
+    <h1>Receive @Model.Order!.PurchaseOrderNumber — @Model.Order.Vendor?.Name</h1>
 </header>
+
+@if (received.Count > 0)
+{
+    <section class="alert-success receive-result" role="status">
+        <h2>@(Model.HasErrors ? "Some rows were received" : "Received")</h2>
+        <ul>
+        @foreach (var row in received)
+        {
+            <li>
+                <strong>@row.SucceededItemCode</strong> in slot <strong>@row.LocationDisplay</strong>: @DisplayFormat.Quantity(row.Quantity) × @row.MaterialDisplayName
+                @if (row.Warning is not null) { <span class="receive-warning">@row.Warning</span> }
+            </li>
+        }
+        </ul>
+    </section>
+}
+@if (Model.HasErrors)
+{
+    <p class="form-error" role="alert">Rows with a message below were not received. Fix them and submit again.</p>
+}
 
 @if (Model.Rows.Count == 0)
 {
     <p>No open lines with quantity remaining.</p>
 }
-else
+else if (Model.HasRowsLeft)
 {
-    <form method="post">
+    <form method="post" class="receive-form" autocomplete="off">
         @Html.AntiForgeryToken()
-        <table>
-            <thead>
-                <tr>
-                    <th></th><th>Line</th><th>Material</th><th>Location</th><th>Quantity</th>
-                    <th>Heat/lot</th><th>Cost/unit</th><th>Quarantine</th><th>Notes</th><th>Result</th>
-                </tr>
-            </thead>
-            <tbody>
-            @for (var i = 0; i < Model.Rows.Count; i++)
+        <div class="receive-default">
+            <label>Put everything in
+                <select asp-for="DefaultLocationId" asp-items="Model.SlotItems" id="default-slot"><option value="">Choose a slot</option></select>
+            </label>
+            <p class="form-hint">Fills every row that has no slot yet. Untick anything that did not arrive.</p>
+        </div>
+        @for (var i = 0; i < Model.Rows.Count; i++)
+        {
+            var row = Model.Rows[i];
+            <input type="hidden" asp-for="Rows[i].CorrelationId" />
+            <input type="hidden" asp-for="Rows[i].AllocationId" />
+            <input type="hidden" asp-for="Rows[i].PurchaseOrderLineId" />
+            <input type="hidden" asp-for="Rows[i].LineNumber" />
+            <input type="hidden" asp-for="Rows[i].MaterialDisplayName" />
+            @if (row.SucceededItemCode is not null)
             {
-                var row = Model.Rows[i];
-                <tr>
-                    <td>
-                        <input type="hidden" asp-for="Rows[i].CorrelationId" />
-                        <input type="hidden" asp-for="Rows[i].AllocationId" />
-                        <input type="hidden" asp-for="Rows[i].PurchaseOrderLineId" />
-                        <input type="hidden" asp-for="Rows[i].LineNumber" />
-                        <input type="hidden" asp-for="Rows[i].MaterialDisplayName" />
-                        @if (row.SucceededItemCode is not null)
-                        {
-                            <input type="hidden" asp-for="Rows[i].Selected" />
-                            <input type="hidden" asp-for="Rows[i].SucceededItemCode" />
-                        }
-                        else
-                        {
-                            <input asp-for="Rows[i].Selected" type="checkbox" />
-                        }
-                    </td>
-                    <td>@row.LineNumber</td>
-                    <td>@row.MaterialDisplayName</td>
-                    @if (row.SucceededItemCode is not null)
-                    {
-                        <td>@row.LocationDisplay<input type="hidden" asp-for="Rows[i].LocationId" /></td>
-                        <td>@DisplayFormat.Quantity(row.Quantity)<input type="hidden" asp-for="Rows[i].Quantity" /></td>
-                        <td>@row.HeatLotNumber<input type="hidden" asp-for="Rows[i].HeatLotNumber" /></td>
-                        <td>@(row.CostPerUnit?.ToString("0.00") ?? "—")<input type="hidden" asp-for="Rows[i].CostPerUnit" /></td>
-                        <td>@(row.IsQuarantined ? "Yes" : "No")<input type="hidden" asp-for="Rows[i].IsQuarantined" /></td>
-                        <td>@row.Notes<input type="hidden" asp-for="Rows[i].Notes" /></td>
-                        <td>
-                            Received as @row.SucceededItemCode
-                            @if (row.Warning is not null)
-                            {
-                                <br /><span style="color:red">@row.Warning</span>
-                            }
-                        </td>
-                    }
-                    else
-                    {
-                        <td>
-                            <select asp-for="Rows[i].LocationId">
-                                <option value="">Choose location</option>
-                                @foreach (var loc in Model.LeafLocations)
-                                {
-                                    <option value="@loc.InventoryLocationId">@loc.LocationCode</option>
-                                }
-                            </select>
-                        </td>
-                        <td><input asp-for="Rows[i].Quantity" type="number" step="1" min="1" /></td>
-                        <td><input asp-for="Rows[i].HeatLotNumber" maxlength="100" /></td>
-                        <td><input asp-for="Rows[i].CostPerUnit" type="number" step="0.01" min="0" /></td>
-                        <td><input asp-for="Rows[i].IsQuarantined" type="checkbox" /></td>
-                        <td><input asp-for="Rows[i].Notes" /></td>
-                        <td style="color:red">
-                            @row.Error
-                            @if (row.Warning is not null)
-                            {
-                                <text> @row.Warning</text>
-                            }
-                        </td>
-                    }
-                </tr>
+                @* Sent back unchanged, so the same receipt is recognised and never recorded twice. *@
+                <input type="hidden" asp-for="Rows[i].Selected" />
+                <input type="hidden" asp-for="Rows[i].SucceededItemCode" />
+                <input type="hidden" asp-for="Rows[i].LocationId" />
+                <input type="hidden" asp-for="Rows[i].Quantity" />
+                <input type="hidden" asp-for="Rows[i].HeatLotNumber" />
+                <input type="hidden" asp-for="Rows[i].CostPerUnit" />
+                <input type="hidden" asp-for="Rows[i].IsQuarantined" />
+                <input type="hidden" asp-for="Rows[i].Notes" />
             }
-            </tbody>
-        </table>
-        <button type="submit">Receive checked rows</button>
+            else
+            {
+                <fieldset class="receive-row">
+                    <legend class="visually-hidden">Line @row.LineNumber, @row.MaterialDisplayName</legend>
+                    <label class="check-label"><input asp-for="Rows[i].Selected" type="checkbox" /><span><strong>@row.MaterialDisplayName</strong><small>Line @row.LineNumber</small></span></label>
+                    @if (row.Error is not null) { <p class="form-error" role="alert">@row.Error</p> }
+                    <div class="field-row">
+                        <label class="field-wide">Slot
+                            <select asp-for="Rows[i].LocationId" asp-items="SlotOptions.Including(Model.SlotItems, row.LocationId, row.LocationDisplay)" class="row-slot"><option value="">Choose location</option></select>
+                        </label>
+                        <label>Quantity <input asp-for="Rows[i].Quantity" asp-format="{0:0.###}" type="number" step="1" min="1" inputmode="numeric" /></label>
+                        <label>Heat/lot <input asp-for="Rows[i].HeatLotNumber" maxlength="100" /></label>
+                    </div>
+                    <details class="more-fields" open="@(row.Error is not null || row.IsQuarantined || row.Notes is not null)">
+                        <summary>Cost, quarantine and notes</summary>
+                        <div class="field-row">
+                            <label>Cost per unit <input asp-for="Rows[i].CostPerUnit" asp-format="{0:0.00##}" type="number" step="any" min="0" inputmode="decimal" /></label>
+                            <label>Notes <input asp-for="Rows[i].Notes" maxlength="1000" /></label>
+                        </div>
+                        <label class="check-label"><input asp-for="Rows[i].IsQuarantined" type="checkbox" /><span>Damaged or questionable: quarantine</span></label>
+                    </details>
+                </fieldset>
+            }
+        }
+        <button type="submit">Receive ticked rows</button>
     </form>
+    <script src="~/js/open-invalid-details.js" asp-append-version="true"></script>
+    <script>
+    (function () {
+        const defaultSlot = document.getElementById('default-slot');
+        const slots = [...document.querySelectorAll('.row-slot')];
+        // Only rows this select filled follow it; a planned or hand-picked slot stays.
+        const fill = () => slots.forEach(slot => {
+            if (slot.value && !slot.dataset.filled) return;
+            slot.value = defaultSlot.value;
+            slot.dataset.filled = defaultSlot.value;
+        });
+        slots.forEach(slot => slot.addEventListener('change', () => delete slot.dataset.filled));
+        defaultSlot.addEventListener('change', fill);
+        if (defaultSlot.value) fill();
+    })();
+    </script>
 }
 
 <p><a asp-page="Details" asp-route-id="@Model.Order.PurchaseOrderId">Back to purchase order</a></p>

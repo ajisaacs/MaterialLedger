@@ -215,3 +215,102 @@
     width: 100%;
   }
 }
+
+/* Receiving and order entry: the few fields people need, side by side, stacked on phones */
+.field-row {
+  display: grid;
+  gap: 0.1rem 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.field-row label,
+.receive-default label {
+  display: flex;
+  margin-right: 0;
+  min-width: 0;
+}
+.field-row input,
+.field-row select,
+.field-row textarea,
+.receive-default select {
+  min-height: 2.8rem;
+  min-width: 0;
+  width: 100%;
+}
+.po-line {
+  min-width: 0;
+}
+@media (min-width: 721px) {
+  .po-line-main {
+    grid-template-columns: minmax(0, 2.2fr) repeat(3, minmax(0, 1fr));
+  }
+}
+.check-label {
+  align-items: flex-start;
+  cursor: pointer;
+  display: flex;
+  flex-direction: row;
+  gap: 0.65rem;
+}
+.check-label input {
+  flex: 0 0 auto;
+  height: 1.15rem;
+  margin: 0.1rem 0 0;
+  width: 1.15rem;
+}
+.check-label strong,
+.check-label small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.check-label small {
+  color: var(--muted);
+}
+.more-fields {
+  margin-top: 0.4rem;
+}
+.more-fields > summary {
+  color: var(--blue-dark);
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.35rem 0;
+}
+.receive-default {
+  background: var(--blue-tint);
+  border: 1px solid var(--blue-tint-line);
+  border-radius: var(--radius);
+  margin: 1rem 0;
+  padding: 0.6rem 1rem;
+}
+.receive-default .form-hint {
+  margin: 0 0 0.4rem;
+}
+.receive-row {
+  background: var(--surface);
+  min-width: 0;
+  padding: 0.75rem 1rem;
+}
+.receive-result {
+  margin: 1rem 0;
+  overflow-wrap: anywhere;
+}
+.receive-result ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+.receive-other {
+  margin-top: 2rem;
+}
+.receive-warning {
+  color: var(--red);
+  display: block;
+}
+@media (max-width: 720px) {
+  .field-row .field-wide {
+    grid-column: 1 / -1;
+  }
+  .receive-form > button[type="submit"] {
+    min-height: 3rem;
+    width: 100%;
+  }
+}

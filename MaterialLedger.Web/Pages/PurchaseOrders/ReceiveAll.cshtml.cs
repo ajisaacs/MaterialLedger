@@ -10,6 +10,7 @@ using MaterialLedger.Web.Pages.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 
 namespace MaterialLedger.Web.Pages.PurchaseOrders;
@@ -38,18 +39,24 @@ public class ReceiveAllRow
 public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService receiveMaterial, PurchaseOrderService purchaseOrderService) : PageModel
 {
     [BindProperty(SupportsGet = true)] public long Id { get; set; }
+    [BindProperty] public long? DefaultLocationId { get; set; }
     [BindProperty] public List<ReceiveAllRow> Rows { get; set; } = [];
 
     public PurchaseOrder? Order { get; set; }
     public List<InventoryLocation> LeafLocations { get; set; } = [];
+    public List<SelectListItem> SlotItems { get; set; } = [];
+
+    public List<ReceiveAllRow> ReceivedRows => Rows.Where(x => x.SucceededItemCode is not null).ToList();
+    public bool HasRowsLeft => Rows.Any(x => x.SucceededItemCode is null);
+    public bool HasErrors => Rows.Any(x => x.Error is not null);
 
     public async Task<IActionResult> OnGetAsync()
     {
         Order = await LoadOrderAsync();
         if (Order is null) return NotFound();
 
-        LeafLocations = await ActiveMaterialSlotQuery.Create(db).ToListAsync();
         Rows = BuildRows(Order);
+        await LoadSlotsAsync();
         return Page();
     }
 
@@ -57,26 +64,38 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
     {
         Order = await LoadOrderAsync();
         if (Order is null) return NotFound();
-        LeafLocations = await ActiveMaterialSlotQuery.Create(db).ToListAsync();
+        await LoadSlotsAsync();
+        var defaultLocation = LeafLocations.FirstOrDefault(x => x.InventoryLocationId == DefaultLocationId);
 
         var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
 
-        foreach (var row in Rows)
+        for (var i = 0; i < Rows.Count; i++)
         {
+            var row = Rows[i];
             row.Error = null;
             row.Warning = null;
             if (!row.Selected) continue;
 
+            if (row.LocationId is null && defaultLocation is not null)
+            {
+                row.LocationId = defaultLocation.InventoryLocationId;
+                row.LocationDisplay = defaultLocation.LocationCode;
+                // The page shows posted values first, so drop the blank one: the row must keep the slot it was sent with.
+                ModelState.Remove($"Rows[{i}].{nameof(ReceiveAllRow.LocationId)}");
+            }
             if (row.LocationId is null)
             {
                 row.Error = "Choose a location.";
                 continue;
             }
-            if (row.Quantity < 1 || row.Quantity != decimal.Truncate(row.Quantity))
+            if (PostedValues.IsUnreadable(ModelState, $"Rows[{i}].{nameof(ReceiveAllRow.Quantity)}")
+                || row.Quantity < 1 || row.Quantity != decimal.Truncate(row.Quantity))
             {
                 row.Error = "Quantity must be a whole number of at least 1.";
                 continue;
             }
+            row.Error = PostedValues.FirstNumberError(ModelState, $"Rows[{i}].", (nameof(ReceiveAllRow.CostPerUnit), "Cost per unit"));
+            if (row.Error is not null) continue;
 
             var line = Order.Lines.FirstOrDefault(x => x.PurchaseOrderLineId == row.PurchaseOrderLineId);
             if (line is null)
@@ -85,6 +104,8 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
                 continue;
             }
 
+            // Each row stands alone: nothing left over from a row that failed may be saved with this one.
+            db.ChangeTracker.Clear();
             try
             {
                 var request = new ReceiveMaterialRequest(
@@ -107,7 +128,6 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
 
                 var result = await receiveMaterial.ReceiveMaterialAsync(row.CorrelationId, request, userId);
                 row.SucceededItemCode = result.Result.PublicItemCode;
-                row.LocationDisplay = LeafLocations.FirstOrDefault(x => x.InventoryLocationId == row.LocationId)?.LocationCode;
 
                 if (row.AllocationId is not null)
                 {
@@ -139,6 +159,19 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
         }
 
         return Page();
+    }
+
+    private async Task LoadSlotsAsync()
+    {
+        LeafLocations = await ActiveMaterialSlotQuery.Create(db).ToListAsync();
+        SlotItems = SlotOptions.Create(LeafLocations);
+
+        // A planned slot can be outside the usual list, for example after it was made inactive. It still has to show.
+        var chosenIds = Rows.Where(x => x.LocationId is not null).Select(x => x.LocationId!.Value).Distinct().ToList();
+        var codes = await db.InventoryLocations.Where(x => chosenIds.Contains(x.InventoryLocationId))
+            .ToDictionaryAsync(x => x.InventoryLocationId, x => x.LocationCode);
+        foreach (var row in Rows)
+            row.LocationDisplay = row.LocationId is null ? null : codes.GetValueOrDefault(row.LocationId.Value);
     }
 
     private Task<PurchaseOrder?> LoadOrderAsync() => db.PurchaseOrders
@@ -183,7 +216,7 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
                     PurchaseOrderLineId = line.PurchaseOrderLineId,
                     LineNumber = line.LineNumber,
                     MaterialDisplayName = line.MaterialSpec?.DisplayName,
-                    Selected = false,
+                    Selected = true,
                     LocationId = null,
                     Quantity = unallocated,
                     CostPerUnit = line.UnitPrice
