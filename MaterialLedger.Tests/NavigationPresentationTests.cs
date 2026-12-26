@@ -160,6 +160,8 @@ public sealed class NavigationPresentationTests
         Assert.Contains("class=\"recent-work-card\"", controlBoard);
         Assert.Contains("Material item", controlBoard);
         Assert.Contains("Workflow", controlBoard);
+        // The workboard tables have a more specific display rule, so hiding them on phones needs its own selector.
+        Assert.Matches("@media \\(max-width: 720px\\)[\\s\\S]*?table\\.recent-work-table\\.desktop-table,\\s*\\.desktop-table\\s*\\{\\s*display: none", css);
         Assert.Matches("\\.recent-work-card\\s*\\{[\\s\\S]*?border: 1px solid var\\(--line\\)", css);
         Assert.Matches("@media \\(max-width: 720px\\)[\\s\\S]*?\\.desktop-table\\s*\\{[\\s\\S]*?display: none", css);
         Assert.Matches("@media \\(max-width: 720px\\)[\\s\\S]*?\\.mobile-card\\s*\\{[\\s\\S]*?display: block", css);

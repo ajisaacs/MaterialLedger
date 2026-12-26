@@ -234,7 +234,8 @@
 
   /* ── Mobile cards: visibility contract ── */
 
-  /* Desktop table — hide at mobile breakpoint */
+  /* Desktop table — hide at mobile breakpoint; the workboard tables' display rule above is more specific */
+  table.recent-work-table.desktop-table,
   .desktop-table {
     display: none;
   }
