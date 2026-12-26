@@ -1,6 +1,7 @@
 // MaterialLedger.Web/Pages/PurchaseOrders/ReceiveAll.cshtml.cs
 using System.Security.Claims;
 using MaterialLedger.Data;
+using MaterialLedger.Data.Closeout;
 using MaterialLedger.Data.Idempotency;
 using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
@@ -26,6 +27,8 @@ public class ReceiveAllRow
     public bool Selected { get; set; }
     public long? LocationId { get; set; }
     public string? LocationDisplay { get; set; }
+    /// <summary>The slot came from the choice for the whole order, so it follows that choice when it changes.</summary>
+    public bool SlotFromDefault { get; set; }
     public decimal Quantity { get; set; }
     public string? HeatLotNumber { get; set; }
     public decimal? CostPerUnit { get; set; }
@@ -81,6 +84,8 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
             {
                 row.LocationId = defaultLocation.InventoryLocationId;
                 row.LocationDisplay = defaultLocation.LocationCode;
+                row.SlotFromDefault = true;
+                ModelState.Remove($"Rows[{i}].{nameof(ReceiveAllRow.SlotFromDefault)}");
                 // The page shows posted values first, so drop the blank one: the row must keep the slot it was sent with.
                 ModelState.Remove($"Rows[{i}].{nameof(ReceiveAllRow.LocationId)}");
             }
@@ -152,6 +157,10 @@ public class ReceiveAllModel(MaterialLedgerDbContext db, ReceiveMaterialService 
                         row.Warning = "Received, but its plan entry couldn't be cleared — remove it manually.";
                     }
                 }
+            }
+            catch (Exception ex) when (DirectUseService.IsDeadlock(ex))
+            {
+                row.Error = DirectUseService.SubmitAgainMessage;
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OperationConflictException)
             {

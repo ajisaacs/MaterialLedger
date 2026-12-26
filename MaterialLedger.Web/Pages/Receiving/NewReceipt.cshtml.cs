@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MaterialLedger.Data;
+using MaterialLedger.Data.Closeout;
 using MaterialLedger.Data.Idempotency;
 using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
@@ -42,7 +43,7 @@ public class NewReceiptModel(MaterialLedgerDbContext db, ReceiveMaterialService 
     public string? Error { get; set; }
 
     /// <summary>A size or cost that is missing from the order can be entered here; one that is on it is locked.</summary>
-    public bool OrderHasSize => PurchaseOrderLine is { UsableWidthIn: not null, UsableLengthIn: not null };
+    public bool OrderHasSize => PurchaseOrderLine is { UsableWidthIn: > 0, UsableLengthIn: > 0 };
 
     /// <summary>Open "More details" again when it holds something the person entered.</summary>
     public bool HasMoreDetails => ShapeClassification != ShapeClassification.Rectangular || ReceiptNumber is not null || Notes is not null
@@ -77,6 +78,11 @@ public class NewReceiptModel(MaterialLedgerDbContext db, ReceiveMaterialService 
                 ShapeClassification, IsQuarantined, VendorId, PurchaseOrderNumber, ReceiptNumber, VendorPartId, HeatLotNumber, CostPerUnit, Notes, PoLineId);
             var result = await receiveMaterial.ReceiveMaterialAsync(CorrelationId, request, userId);
             return RedirectToPage("Success", new { code = result.Result.PublicItemCode, locationId = LocationId, purchaseOrderId = PurchaseOrderLine?.PurchaseOrderId });
+        }
+        catch (Exception ex) when (DirectUseService.IsDeadlock(ex))
+        {
+            Error = DirectUseService.SubmitAgainMessage;
+            return Page();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OperationConflictException)
         {

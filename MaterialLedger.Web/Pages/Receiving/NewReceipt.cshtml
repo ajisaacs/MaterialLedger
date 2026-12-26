@@ -11,7 +11,7 @@
     <h1>Receive material</h1>
 </header>
 @if (Model.Error is not null) { <p class="form-error" role="alert">@Model.Error</p> }
-<form method="post" class="receive-form" autocomplete="off">
+<form method="post" class="receive-form" autocomplete="off" onsubmit="this.querySelector(':scope > button[type=submit]').disabled = true">
     @Html.AntiForgeryToken()
     <input type="hidden" asp-for="CorrelationId" />
     <input type="hidden" asp-for="PoLineId" />
@@ -20,7 +20,7 @@
         <section class="receive-default">
             <p><strong>@line.MaterialSpec?.DisplayName</strong><br />
                 Order @line.PurchaseOrder!.PurchaseOrderNumber, line @line.LineNumber — @(line.PurchaseOrder.Vendor?.Name ?? "vendor reference") / @(line.VendorPart?.PartNumber ?? "no vendor part")<br />
-                Size @(line.UsableWidthIn is null || line.UsableLengthIn is null ? "not on the order" : $"{DisplayFormat.Quantity(line.UsableWidthIn.Value)} × {DisplayFormat.Quantity(line.UsableLengthIn.Value)} in"), cost per unit @(line.UnitPrice?.ToString("0.00##") ?? "not on the order")</p>
+                Size @(Model.OrderHasSize ? $"{DisplayFormat.Quantity(line.UsableWidthIn!.Value)} × {DisplayFormat.Quantity(line.UsableLengthIn!.Value)} in" : "not on the order"), cost per unit @(line.UnitPrice?.ToString("0.00##") ?? "not on the order")</p>
             <p class="form-hint">Reference values are locked to the PO. You can enter a size or cost the order does not have.</p>
         </section>
     }

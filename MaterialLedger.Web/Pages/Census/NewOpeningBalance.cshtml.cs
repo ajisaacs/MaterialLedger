@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MaterialLedger.Data;
 using MaterialLedger.Data.Census;
+using MaterialLedger.Data.Closeout;
 using MaterialLedger.Data.Idempotency;
 using MaterialLedger.Data.Models;
 using MaterialLedger.Web.Authorization;
@@ -91,6 +92,11 @@ public class NewOpeningBalanceModel(MaterialLedgerDbContext db, OpeningBalanceSe
                 ? $"Saved in {InSlot.LocationCode}. Mark the drop: {result.PublicItemCode}."
                 : $"Saved {result.PublicItemCode} in {InSlot.LocationCode}: {quantity:0} × {spec.DisplayName}.";
             return RedirectToPage(new { locationId = InSlot.LocationId, materialSpecId = spec.MaterialSpecId });
+        }
+        catch (Exception ex) when (DirectUseService.IsDeadlock(ex))
+        {
+            Error = DirectUseService.SubmitAgainMessage;
+            return Page();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OperationConflictException)
         {

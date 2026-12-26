@@ -20,7 +20,7 @@
     <p class="form-error" role="alert">@Model.Error</p>
 }
 
-<form method="post" action="/Census/NewOpeningBalance" class="opening-balance-form" autocomplete="off">
+<form method="post" action="/Census/NewOpeningBalance" class="opening-balance-form" autocomplete="off" onsubmit="this.querySelector('button[type=submit]').disabled = true">
     @Html.AntiForgeryToken()
     <input type="hidden" asp-for="CorrelationId" />
 
@@ -108,7 +108,7 @@
             if (!chosen) return;
             try {
                 var response = await fetch('/Census/NewOpeningBalance?handler=SlotItems&locationId=' + encodeURIComponent(chosen));
-                if (!response.ok) throw new Error();
+                if (!response.ok || response.redirected) throw new Error();
                 var html = await response.text();
                 if (slot.value === chosen) items.innerHTML = html;
             } catch {

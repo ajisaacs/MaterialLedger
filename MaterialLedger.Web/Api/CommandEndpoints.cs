@@ -1,3 +1,4 @@
+using MaterialLedger.Data.Inventory;
 using System.Security.Claims;
 using System.Text.Json;
 using MaterialLedger.Data.Receiving;
@@ -77,6 +78,8 @@ public static class CommandEndpoints
             errors["quantity"] = ["Quantity must be a whole number of at least 1."];
         if (payload.ItemKind == InventoryItemKind.Drop)
             errors["itemKind"] = ["Receive-material accepts full sheets or bundles, not drops."];
+        if (!SheetSize.IsValid(payload.UsableWidthIn, payload.UsableLengthIn))
+            errors[payload.UsableWidthIn is null or <= 0 ? "usableWidthIn" : "usableLengthIn"] = ["Supply both usableWidthIn and usableLengthIn greater than zero, or neither."];
         Defined(payload.ItemKind, "itemKind", errors);
         Defined(payload.ShapeClassification, "shapeClassification", errors);
         if (errors.Count > 0) return Validation(context, errors);

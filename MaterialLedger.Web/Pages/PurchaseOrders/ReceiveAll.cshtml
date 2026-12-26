@@ -30,7 +30,7 @@
 }
 @if (Model.HasErrors)
 {
-    <p class="form-error" role="alert">Rows with a message below were not received. Fix them and submit again.</p>
+    <p class="form-error" role="alert">Rows with a message below still need attention. Fix them and submit again.</p>
 }
 
 @if (Model.Rows.Count == 0)
@@ -39,7 +39,7 @@
 }
 else if (Model.HasRowsLeft)
 {
-    <form method="post" class="receive-form" autocomplete="off">
+    <form method="post" class="receive-form" autocomplete="off" onsubmit="this.querySelector(':scope > button[type=submit]').disabled = true">
         @Html.AntiForgeryToken()
         <div class="receive-default">
             <label>Put everything in
@@ -75,8 +75,9 @@ else if (Model.HasRowsLeft)
                     @if (row.Error is not null) { <p class="form-error" role="alert">@row.Error</p> }
                     <div class="field-row">
                         <label class="field-wide">Slot
-                            <select asp-for="Rows[i].LocationId" asp-items="SlotOptions.Including(Model.SlotItems, row.LocationId, row.LocationDisplay)" class="row-slot"><option value="">Choose location</option></select>
+                            <select asp-for="Rows[i].LocationId" asp-items="SlotOptions.Including(Model.SlotItems, row.LocationId, row.LocationDisplay)" class="row-slot" data-filled="@(row.SlotFromDefault ? row.LocationId : null)"><option value="">Choose location</option></select>
                         </label>
+                        <input type="hidden" asp-for="Rows[i].SlotFromDefault" class="slot-from-default" />
                         <label>Quantity <input asp-for="Rows[i].Quantity" asp-format="{0:0.###}" type="number" step="1" min="1" inputmode="numeric" /></label>
                         <label>Heat/lot <input asp-for="Rows[i].HeatLotNumber" maxlength="100" /></label>
                     </div>
@@ -98,13 +99,18 @@ else if (Model.HasRowsLeft)
     (function () {
         const defaultSlot = document.getElementById('default-slot');
         const slots = [...document.querySelectorAll('.row-slot')];
+        // The hidden field carries the mark through a page that comes back with an error.
+        const mark = (slot, filled) => {
+            slot.dataset.filled = filled;
+            slot.closest('.receive-row').querySelector('.slot-from-default').value = filled ? 'true' : 'false';
+        };
         // Only rows this select filled follow it; a planned or hand-picked slot stays.
         const fill = () => slots.forEach(slot => {
             if (slot.value && !slot.dataset.filled) return;
             slot.value = defaultSlot.value;
-            slot.dataset.filled = defaultSlot.value;
+            mark(slot, defaultSlot.value);
         });
-        slots.forEach(slot => slot.addEventListener('change', () => delete slot.dataset.filled));
+        slots.forEach(slot => slot.addEventListener('change', () => mark(slot, '')));
         defaultSlot.addEventListener('change', fill);
         if (defaultSlot.value) fill();
     })();

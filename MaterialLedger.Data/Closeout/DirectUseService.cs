@@ -61,12 +61,18 @@ public sealed class DirectUseService(
                 db.ChangeTracker.Clear();
                 // A deadlock victim was rolled back whole, so it can run again. The same id means a
                 // repeat of a request that won the deadlock returns that result instead of using more.
-                if (attempt == MaxAttempts || db.Database.CurrentTransaction is not null || DatabaseError(ex)?.Number != SqlDeadlock)
+                if (attempt == MaxAttempts || db.Database.CurrentTransaction is not null || !IsDeadlock(ex))
                     throw;
             }
             await Task.Delay(Random.Shared.Next(20, 100) * attempt);
         }
     }
+
+    /// <summary>For forms that keep their id: sending one again returns the first result instead of saving twice.</summary>
+    public const string SubmitAgainMessage = "This may already be saved. Submit again to check; it will not be saved twice.";
+
+    /// <summary>Another request touched the same rows and this one was rolled back whole, so it is safe to send again.</summary>
+    public static bool IsDeadlock(Exception exception) => DatabaseError(exception)?.Number == SqlDeadlock;
 
     /// <summary>The SQL Server error behind an exception, if any. EF wraps deadlocks in several exception types.</summary>
     public static SqlException? DatabaseError(Exception? exception)

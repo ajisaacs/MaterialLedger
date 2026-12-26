@@ -149,14 +149,16 @@ public sealed class ReceivingPageTests(SqlServerTestDatabaseFixture fixture) : I
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(48)] // half a size, as older orders could have
-    public async Task Size_and_cost_missing_from_the_order_can_be_entered_when_its_line_is_received(int? orderedWidth)
+    [InlineData(null, null)]
+    [InlineData(48, null)] // half or zero sizes, as older orders could have
+    [InlineData(48, 0)]
+    [InlineData(0, 0)]
+    public async Task Size_and_cost_missing_from_the_order_can_be_entered_when_its_line_is_received(int? orderedWidth, int? orderedLength)
     {
         await using var db = fixture.CreateContext();
         var seed = await ReceivingSeed.CreateAsync(db);
         var order = await seed.AddOrderAsync(db, 3m);
-        (order.Lines[0].UsableWidthIn, order.Lines[0].UsableLengthIn, order.Lines[0].UnitPrice) = (orderedWidth, null, null);
+        (order.Lines[0].UsableWidthIn, order.Lines[0].UsableLengthIn, order.Lines[0].UnitPrice) = (orderedWidth, orderedLength, null);
         await db.SaveChangesAsync();
         await using var app = new SqlHostedPages(fixture);
         using var client = app.CreateClientFor(seed.UserId);

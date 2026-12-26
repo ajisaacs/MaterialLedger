@@ -40,6 +40,29 @@ public sealed class ReceiveAllPageTests(SqlServerTestDatabaseFixture fixture) : 
     }
 
     [Fact]
+    public async Task Rows_filled_by_the_default_slot_stay_marked_after_an_error_and_hand_picked_ones_do_not()
+    {
+        await using var db = fixture.CreateContext();
+        var seed = await ReceivingSeed.CreateAsync(db);
+        var order = await seed.AddOrderAsync(db, 10m, 4m);
+        await using var app = new SqlHostedPages(fixture);
+        using var client = app.CreateClientFor(seed.UserId);
+        var url = $"/PurchaseOrders/ReceiveAll/{order.PurchaseOrderId}";
+        var form = new RenderedForm(await client.GetStringAsync(url), "receive-form");
+        form["DefaultLocationId"] = seed.SlotA.InventoryLocationId.ToString();
+        form["Rows[1].LocationId"] = seed.SlotA.InventoryLocationId.ToString();
+        form["Rows[0].Quantity"] = form["Rows[1].Quantity"] = "0";
+
+        var page = await ReadAsync(await form.PostAsync(client, url));
+
+        var again = new RenderedForm(page, "receive-form");
+        Assert.Equal("true", again["Rows[0].SlotFromDefault"], ignoreCase: true);
+        Assert.Equal("false", again["Rows[1].SlotFromDefault"], ignoreCase: true);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, $"data-filled=\"{seed.SlotA.InventoryLocationId}\""));
+        Assert.Empty(await ItemsAsync(seed.SpecId));
+    }
+
+    [Fact]
     public async Task Ticked_row_without_any_slot_is_refused_then_fixed_without_receiving_the_other_row_twice()
     {
         await using var db = fixture.CreateContext();
