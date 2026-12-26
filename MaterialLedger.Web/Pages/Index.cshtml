@@ -157,7 +157,7 @@
         <div class="waiting-cuts">
             <div class="workboard-section-heading">
                 <h3>Cuts waiting for a result</h3>
-                <a asp-page="/Closeout/Index">All cut results@(Model.Summary.CutResultNeededCount > Model.Summary.WaitingCuts.Count ? $" ({Model.Summary.CutResultNeededCount} waiting)" : "")</a>
+                <a asp-page="/Closeout/Index">All cut results@(Model.Summary.CutResultNeededCount > Model.Summary.WaitingCuts.Count ? $" ({Model.Summary.CutResultNeededCount} cuts waiting)" : "")</a>
             </div>
             @if (Model.Summary.WaitingCuts.Count == 0)
             {

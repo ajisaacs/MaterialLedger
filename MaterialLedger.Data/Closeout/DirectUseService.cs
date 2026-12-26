@@ -5,6 +5,7 @@ using MaterialLedger.Data.Idempotency;
 using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using MaterialLedger.Data.Reservations;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace MaterialLedger.Data.Closeout;
@@ -35,6 +36,8 @@ public sealed class DirectUseService(
     int freshnessThresholdDays)
 {
     private const string Operation = "UseStock";
+    private const int MaxAttempts = 5;
+    private const int SqlDeadlock = 1205;
     public const int WorkReferenceMaxLength = 100;
 
     public async Task<UseStockResult> UseAsync(Guid correlationId, UseStockRequest request, int userId)
@@ -46,16 +49,31 @@ public sealed class DirectUseService(
         if (request.Notes?.Length > InventoryAdjustmentService.NotesMaxLength)
             throw new InvalidOperationException($"Notes can be at most {InventoryAdjustmentService.NotesMaxLength} characters.");
 
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            return await UseInTransactionAsync(correlationId, request, userId);
+            try
+            {
+                return await UseInTransactionAsync(correlationId, request, userId);
+            }
+            catch (Exception ex)
+            {
+                // Steps before the failure were saved and rolled back; the context must not keep them.
+                db.ChangeTracker.Clear();
+                // A deadlock victim was rolled back whole, so it can run again. The same id means a
+                // repeat of a request that won the deadlock returns that result instead of using more.
+                if (attempt == MaxAttempts || db.Database.CurrentTransaction is not null || DatabaseError(ex)?.Number != SqlDeadlock)
+                    throw;
+            }
+            await Task.Delay(Random.Shared.Next(20, 100) * attempt);
         }
-        catch
-        {
-            // Steps before the failure were saved and rolled back; the context must not keep them.
-            db.ChangeTracker.Clear();
-            throw;
-        }
+    }
+
+    /// <summary>The SQL Server error behind an exception, if any. EF wraps deadlocks in several exception types.</summary>
+    public static SqlException? DatabaseError(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+            if (exception is SqlException sql) return sql;
+        return null;
     }
 
     private async Task<UseStockResult> UseInTransactionAsync(Guid correlationId, UseStockRequest request, int userId)

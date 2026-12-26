@@ -16,6 +16,10 @@
 {
     <p class="alert-success" role="status">@itemMessage</p>
 }
+@if (TempData["ItemWarning"] is string itemWarning)
+{
+    <p class="form-error" role="alert">@itemWarning</p>
+}
 @if (Model.Error is not null)
 {
     <p class="form-error" role="alert">@Model.Error</p>

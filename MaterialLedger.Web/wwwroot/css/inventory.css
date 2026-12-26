@@ -90,3 +90,4 @@
   .use-stock .remnant-entry :is(input, select) { width: 100%; }
   .use-stock button[type="submit"] { width: 100%; }
 }
+.inventory-card-actions { flex-wrap: wrap; }

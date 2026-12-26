@@ -109,6 +109,43 @@ public class DirectUseServiceTests(SqlServerTestDatabaseFixture fixture) : IClas
     }
 
     [Fact]
+    public async Task The_same_form_arriving_twice_at_once_is_recorded_once_and_both_succeed()
+    {
+        await using var db = fixture.CreateContext();
+        for (var round = 0; round < 10; round++)
+        {
+            var (userId, item) = await SeedAsync(db, InventoryItemKind.FullSheetBundle, 5);
+            var request = Use(item);
+            var correlationId = Guid.NewGuid();
+            async Task<UseStockResult> Send()
+            {
+                await using var own = fixture.CreateContext();
+                return await Service(own).UseAsync(correlationId, request, userId);
+            }
+
+            await Task.WhenAll(Task.Run(Send), Task.Run(Send));
+
+            Assert.Equal(4m, await db.InventoryItems.Where(x => x.InventoryItemId == item.InventoryItemId).Select(x => x.QuantityOnHand).SingleAsync());
+            Assert.Single(await HoldsAsync(db, item));
+        }
+    }
+
+    [Fact]
+    public async Task People_using_different_items_at_once_do_not_fail_each_other()
+    {
+        await using var db = fixture.CreateContext();
+        for (var round = 0; round < 10; round++)
+        {
+            var seeded = new[] { await SeedAsync(db, InventoryItemKind.FullSheet), await SeedAsync(db, InventoryItemKind.FullSheet) };
+            await Task.WhenAll(seeded.Select(x => Task.Run(async () =>
+            {
+                await using var own = fixture.CreateContext();
+                await Service(own).UseAsync(Guid.NewGuid(), Use(x.Item), x.UserId);
+            })));
+        }
+    }
+
+    [Fact]
     public async Task Sheets_held_for_other_work_cannot_be_used()
     {
         await using var db = fixture.CreateContext();

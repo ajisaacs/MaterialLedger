@@ -16,7 +16,7 @@
         <p class="form-error" role="alert">@Model.Error</p>
     }
 
-    <form method="post" action="/Inventory/Use/@item.InventoryItemId" class="closeout-decision" onsubmit="this.querySelector('button[type=submit]').disabled = true">
+    <form method="post" action="/Inventory/Use/@item.InventoryItemId" class="closeout-decision" autocomplete="off" onsubmit="this.querySelector('button[type=submit]').disabled = true">
         @Html.AntiForgeryToken()
         <input type="hidden" name="CorrelationId" value="@Model.CorrelationId" />
         <input type="hidden" name="ExpectedRowVersionBase64" value="@Model.ExpectedRowVersionBase64" />
@@ -53,8 +53,8 @@
                 {
                     var drop = Model.Drops[i];
                     <div class="remnant-entry">
-                        <label>Width (in) <input name="Drops[@i].MeasuredUsableWidthIn" type="number" min="0.001" step="0.001" inputmode="decimal" value="@(drop.MeasuredUsableWidthIn is { } width ? DisplayFormat.Quantity(width) : null)" /></label>
-                        <label>Length (in) <input name="Drops[@i].MeasuredUsableLengthIn" type="number" min="0.001" step="0.001" inputmode="decimal" value="@(drop.MeasuredUsableLengthIn is { } length ? DisplayFormat.Quantity(length) : null)" /></label>
+                        <label>Width (in) <input name="Drops[@i].MeasuredUsableWidthIn" type="number" min="0.001" max="@UseModel.MaxDropSizeIn" step="0.001" inputmode="decimal" value="@(drop.MeasuredUsableWidthIn is { } width ? DisplayFormat.Quantity(width) : null)" /></label>
+                        <label>Length (in) <input name="Drops[@i].MeasuredUsableLengthIn" type="number" min="0.001" max="@UseModel.MaxDropSizeIn" step="0.001" inputmode="decimal" value="@(drop.MeasuredUsableLengthIn is { } length ? DisplayFormat.Quantity(length) : null)" /></label>
                         <label>Slot
                             <select name="Drops[@i].DestinationLocationId">
                                 <option value="">Choose slot</option>

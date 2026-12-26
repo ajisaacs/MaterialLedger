@@ -80,7 +80,7 @@ public sealed class WorkboardPageTests
 
         Assert.Equal(WorkQueueQueryService.WaitingCutLimit * 2, Regex.Matches(html, "\">Record cut result</a>").Count(match => match.Index < html.IndexOf("Recent activity", StringComparison.Ordinal)
             && match.Index > html.IndexOf(WaitingCutsHeading, StringComparison.Ordinal)));
-        Assert.Contains(">All cut results (10 waiting)</a>", html);
+        Assert.Contains(">All cut results (10 cuts waiting)</a>", html);
         Assert.Contains(">10 open</span>", html);
     }
 

@@ -17,8 +17,10 @@ namespace MaterialLedger.Web.Pages.Inventory;
 
 /// <summary>Records a sheet that was cut without a hold, in one form. Same roles as recording a cut result.</summary>
 [Authorize(Policy = MaterialLedgerPolicies.RequireOperatorOrManager)]
-public class UseModel(MaterialLedgerDbContext db, InventoryQueryService inventoryQuery, DirectUseService directUse) : PageModel
+public class UseModel(MaterialLedgerDbContext db, InventoryQueryService inventoryQuery, DirectUseService directUse, ILogger<UseModel> logger) : PageModel
 {
+    public const int MaxDropSizeIn = 1000;
+
     [BindProperty] public Guid CorrelationId { get; set; }
     [BindProperty] public string ExpectedRowVersionBase64 { get; set; } = string.Empty;
     [BindProperty] public int Quantity { get; set; } = 1;
@@ -58,6 +60,8 @@ public class UseModel(MaterialLedgerDbContext db, InventoryQueryService inventor
             if (Outcome == ProductionConsumptionOutcome.UsableDropCreated
                 && (drops.Count == 0 || drops.Any(x => x.MeasuredUsableWidthIn <= 0 || x.MeasuredUsableLengthIn <= 0 || x.DestinationLocationId <= 0)))
                 throw new InvalidOperationException("Enter a width, a length and a slot for each drop.");
+            if (drops.Any(x => x.MeasuredUsableWidthIn > MaxDropSizeIn || x.MeasuredUsableLengthIn > MaxDropSizeIn))
+                throw new InvalidOperationException($"A drop can be at most {MaxDropSizeIn} in on a side. Check the sizes.");
 
             var result = await directUse.UseAsync(CorrelationId, new UseStockRequest(
                 id, Convert.FromBase64String(ExpectedRowVersionBase64), Quantity, drops, WorkReference, Equipment, Notes),
@@ -65,6 +69,13 @@ public class UseModel(MaterialLedgerDbContext db, InventoryQueryService inventor
 
             TempData["ItemMessage"] = $"Recorded {result.Quantity} sheet{(result.Quantity == 1 ? "" : "s")} used."
                 + (result.DropCodes.Count == 0 ? "" : $" Mark the drop{(result.DropCodes.Count == 1 ? "" : "s")}: {string.Join(", ", result.DropCodes)}.");
+            return RedirectToPage("Details", new { id });
+        }
+        catch (Exception ex) when (DirectUseService.DatabaseError(ex) is not null)
+        {
+            // The use may or may not have been saved. Show the item as it is now rather than a form that could record it twice.
+            logger.LogError(ex, "Recording use of inventory item {InventoryItemId} hit a database error", id);
+            TempData["ItemWarning"] = "Something went wrong and this may already be recorded. Check the quantity and recent activity here before trying again.";
             return RedirectToPage("Details", new { id });
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidOperationException
