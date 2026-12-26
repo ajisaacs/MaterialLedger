@@ -36,10 +36,11 @@
         <form method="post" class="add-vendor-form">
             <fieldset>
                 <label>Name <input asp-for="Input.Name" maxlength="200" required /></label>
-                <label>Contact name <input asp-for="Input.ContactName" maxlength="200" /></label>
-                <label>Email <input asp-for="Input.ContactEmail" maxlength="320" /></label>
-                <label>Phone <input asp-for="Input.ContactPhone" maxlength="50" /></label>
                 <label>Notes <textarea asp-for="Input.Notes" maxlength="1000"></textarea></label>
+            </fieldset>
+            <fieldset>
+                <legend>First contact (optional)</legend>
+                <partial name="_ContactFields" for="Contact" />
             </fieldset>
             <div class="dialog-actions"><button type="submit">Add vendor</button><button type="button" class="button-secondary" onclick="document.getElementById('add-vendor-dialog').close()">Cancel</button></div>
         </form>
@@ -62,4 +63,4 @@
     }
 }
 
-<table><thead><tr><th>Vendor</th><th>Contact</th><th>Status</th></tr></thead><tbody>@foreach (var vendor in Model.Vendors) { <tr><td><a asp-page="Details" asp-route-id="@vendor.VendorId">@vendor.Name</a></td><td>@(vendor.ContactName ?? vendor.ContactEmail ?? vendor.ContactPhone ?? "—")</td><td>@(vendor.IsActive ? "Active" : "Inactive")</td></tr> }</tbody></table>
+<table class="vendor-table"><thead><tr><th>Vendor</th><th>Contact</th><th>Status</th></tr></thead><tbody>@foreach (var vendor in Model.Vendors) { <tr><td><a asp-page="Details" asp-route-id="@vendor.VendorId">@vendor.Name</a></td><td>@(IndexModel.ContactText(vendor))</td><td>@(vendor.IsActive ? "Active" : "Inactive")</td></tr> }</tbody></table>

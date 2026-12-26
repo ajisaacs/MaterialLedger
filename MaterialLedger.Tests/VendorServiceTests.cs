@@ -36,9 +36,9 @@ public class VendorServiceTests : IClassFixture<SqlServerTestDatabaseFixture>
         var service = new VendorService(db, new OperationLogGuard(db));
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateVendorAsync(
-            Guid.NewGuid(), new CreateVendorRequest("   ", null, null, null, null), userId));
+            Guid.NewGuid(), new CreateVendorRequest("   ", null, null), userId));
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateVendorAsync(
-            Guid.NewGuid(), new CreateVendorRequest(new string('x', 201), null, null, null, null), userId));
+            Guid.NewGuid(), new CreateVendorRequest(new string('x', 201), null, null), userId));
     }
 
     [Fact]
@@ -50,11 +50,11 @@ public class VendorServiceTests : IClassFixture<SqlServerTestDatabaseFixture>
         var vendorName = $"Acme Metals {Guid.NewGuid():N}";
 
         var vendor = await service.CreateVendorAsync(
-            Guid.NewGuid(), new CreateVendorRequest($"  {vendorName}  ", null, null, null, null), userId);
+            Guid.NewGuid(), new CreateVendorRequest($"  {vendorName}  ", null, null), userId);
         Assert.Equal(vendorName, vendor.Name);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateVendorAsync(
-            Guid.NewGuid(), new CreateVendorRequest(vendorName.ToLowerInvariant(), null, null, null, null), userId));
+            Guid.NewGuid(), new CreateVendorRequest(vendorName.ToLowerInvariant(), null, null), userId));
 
         var part = await service.CreateVendorPartAsync(
             Guid.NewGuid(), new CreateVendorPartRequest(vendor.VendorId, "  A-100  ", null, null, null), userId);
@@ -72,13 +72,120 @@ public class VendorServiceTests : IClassFixture<SqlServerTestDatabaseFixture>
         var service = new VendorService(db, new OperationLogGuard(db));
         var vendorName = $"Acme Metals {Guid.NewGuid():N}";
         var vendor = await service.CreateVendorAsync(
-            Guid.NewGuid(), new CreateVendorRequest(vendorName, null, null, null, null), userId);
+            Guid.NewGuid(), new CreateVendorRequest(vendorName, null, null), userId);
 
         var updated = await service.UpdateVendorAsync(vendor.VendorId,
-            new UpdateVendorRequest(vendorName, null, null, null, null, false), userId);
+            new UpdateVendorRequest(vendorName, null, false), userId);
 
         Assert.False(updated.IsActive);
         Assert.Equal(1, await db.Vendors.CountAsync(x => x.VendorId == vendor.VendorId));
+    }
+
+    [Fact]
+    public async Task UpdateVendorAsync_LeavesTheOldContactColumnsAndTheContactsAlone()
+    {
+        await using var db = _fixture.CreateContext();
+        var userId = await SeedUserAsync(db);
+        var vendor = new Vendor
+        {
+            Name = $"Old columns {Guid.NewGuid():N}", ContactName = "Pat Jones", ContactEmail = "pat@example.com", ContactPhone = "555-0100",
+            IsActive = true, CreatedAtUtc = DateTime.UtcNow, Contacts = [new() { Name = "Sam", CreatedAtUtc = DateTime.UtcNow }]
+        };
+        db.Vendors.Add(vendor);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await NewService(db).UpdateVendorAsync(vendor.VendorId, new UpdateVendorRequest(vendor.Name, "Call first", true), userId);
+
+        var saved = await ReadAsync(vendor.VendorId);
+        Assert.Equal(("Pat Jones", "pat@example.com", "555-0100", "Call first"), (saved.ContactName, saved.ContactEmail, saved.ContactPhone, saved.Notes));
+        Assert.Equal("Sam", Assert.Single(saved.Contacts).Name);
+    }
+
+    [Fact]
+    public async Task CreateVendorAsync_SavesTheFirstContactWithTheVendorAndSkipsAnEmptyOne()
+    {
+        await using var db = _fixture.CreateContext();
+        var userId = await SeedUserAsync(db);
+        var service = NewService(db);
+
+        var with = await service.CreateVendorAsync(Guid.NewGuid(),
+            new CreateVendorRequest($"With {Guid.NewGuid():N}", null, new(" Pat Jones ", " Sales ", " pat@example.com ", " 555-0100 ")), userId);
+        var without = await service.CreateVendorAsync(Guid.NewGuid(),
+            new CreateVendorRequest($"Without {Guid.NewGuid():N}", null, new("", " ", null, null)), userId);
+
+        var saved = await ReadAsync(with.VendorId);
+        var contact = Assert.Single(saved.Contacts);
+        Assert.Equal(("Pat Jones", "Sales", "pat@example.com", "555-0100"), (contact.Name, contact.Role, contact.Email, contact.Phone));
+        Assert.Null(saved.ContactName);
+        Assert.Null(saved.ContactEmail);
+        Assert.Null(saved.ContactPhone);
+        Assert.Empty((await ReadAsync(without.VendorId)).Contacts);
+    }
+
+    [Fact]
+    public async Task CreateVendorAsync_SavesNothingWhenTheFirstContactIsRefused()
+    {
+        await using var db = _fixture.CreateContext();
+        var userId = await SeedUserAsync(db);
+        var name = $"Refused {Guid.NewGuid():N}";
+
+        await Assert.ThrowsAsync<ArgumentException>(() => NewService(db).CreateVendorAsync(
+            Guid.NewGuid(), new CreateVendorRequest(name, null, new(null, "Sales", null, null)), userId));
+
+        Assert.False(await db.Vendors.AnyAsync(x => x.Name == name));
+    }
+
+    public static TheoryData<VendorContactRequest, string> RefusedContacts => new()
+    {
+        { new(null, null, null, null), "Enter a name, email or phone for the contact." },
+        { new("  ", "Sales", "", " "), "Enter a name, email or phone for the contact." },
+        { new(new string('x', 201), null, null, null), "Contact name cannot exceed 200 characters." },
+        { new("Pat", new string('x', 101), null, null), "Contact role cannot exceed 100 characters." },
+        { new(null, null, new string('x', 321), null), "Contact email cannot exceed 320 characters." },
+        { new(null, null, null, new string('x', 51)), "Contact phone cannot exceed 50 characters." }
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedContacts))]
+    public async Task Contacts_NeedANameEmailOrPhoneWithinTheirLengths(VendorContactRequest request, string message)
+    {
+        await using var db = _fixture.CreateContext();
+        var userId = await SeedUserAsync(db);
+        var service = NewService(db);
+        var vendor = await service.CreateVendorAsync(Guid.NewGuid(),
+            new CreateVendorRequest($"Contacts {Guid.NewGuid():N}", null, new("Pat", null, null, null)), userId);
+        var contactId = (await ReadAsync(vendor.VendorId)).Contacts[0].VendorContactId;
+
+        Assert.StartsWith(message, (await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.AddContactAsync(Guid.NewGuid(), vendor.VendorId, request, userId))).Message);
+        Assert.StartsWith(message, (await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UpdateContactAsync(vendor.VendorId, contactId, request))).Message);
+
+        Assert.Equal("Pat", Assert.Single((await ReadAsync(vendor.VendorId)).Contacts).Name);
+    }
+
+    [Fact]
+    public async Task AddContactAsync_SentTwiceWithTheSameIdAddsOne()
+    {
+        await using var db = _fixture.CreateContext();
+        var userId = await SeedUserAsync(db);
+        var service = NewService(db);
+        var vendor = await service.CreateVendorAsync(Guid.NewGuid(), new CreateVendorRequest($"Twice {Guid.NewGuid():N}", null, null), userId);
+        var correlationId = Guid.NewGuid();
+
+        await service.AddContactAsync(correlationId, vendor.VendorId, new("Pat", null, null, null), userId);
+        await service.AddContactAsync(correlationId, vendor.VendorId, new("Pat", null, null, null), userId);
+
+        Assert.Single((await ReadAsync(vendor.VendorId)).Contacts);
+    }
+
+    private static VendorService NewService(MaterialLedgerDbContext db) => new(db, new OperationLogGuard(db));
+
+    private async Task<Vendor> ReadAsync(long vendorId)
+    {
+        await using var db = _fixture.CreateContext();
+        return await db.Vendors.AsNoTracking().Include(x => x.Contacts).SingleAsync(x => x.VendorId == vendorId);
     }
 
     [Fact]
@@ -88,7 +195,7 @@ public class VendorServiceTests : IClassFixture<SqlServerTestDatabaseFixture>
         var userId = await SeedUserAsync(db);
         var service = new VendorService(db, new OperationLogGuard(db));
         var correlationId = Guid.NewGuid();
-        var request = new CreateVendorRequest($"Replay vendor {Guid.NewGuid():N}", null, null, null, null);
+        var request = new CreateVendorRequest($"Replay vendor {Guid.NewGuid():N}", null, null);
 
         var first = await service.CreateVendorAsync(correlationId, request, userId);
         var replay = await service.CreateVendorAsync(correlationId, request, userId);
@@ -105,7 +212,7 @@ public class VendorServiceTests : IClassFixture<SqlServerTestDatabaseFixture>
         var otherUserId = await SeedUserAsync(db);
         var service = new VendorService(db, new OperationLogGuard(db));
         var correlationId = Guid.NewGuid();
-        var request = new CreateVendorRequest($"Owned vendor {Guid.NewGuid():N}", null, null, null, null);
+        var request = new CreateVendorRequest($"Owned vendor {Guid.NewGuid():N}", null, null);
 
         await service.CreateVendorAsync(correlationId, request, ownerId);
 
@@ -120,7 +227,7 @@ public class VendorServiceTests : IClassFixture<SqlServerTestDatabaseFixture>
         var userId = await SeedUserAsync(db);
         var service = new VendorService(db, new OperationLogGuard(db));
         var vendor = await service.CreateVendorAsync(Guid.NewGuid(),
-            new CreateVendorRequest($"Part owner {Guid.NewGuid():N}", null, null, null, null), userId);
+            new CreateVendorRequest($"Part owner {Guid.NewGuid():N}", null, null), userId);
         var correlationId = Guid.NewGuid();
         var request = new CreateVendorPartRequest(vendor.VendorId, "Owned part", null, null, null);
 

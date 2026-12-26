@@ -14,10 +14,12 @@ public record PartPriceSummary(decimal? LastActual, DateTime? LastActualAt,
 
 public class VendorQueryService(MaterialLedgerDbContext db)
 {
+    /// <summary>Every vendor by name, each with its contacts in the order they were added.</summary>
     public async Task<IReadOnlyList<Vendor>> GetVendorsAsync()
     {
         return await db.Vendors
             .AsNoTracking()
+            .Include(x => x.Contacts.OrderBy(c => c.VendorContactId))
             .OrderBy(x => x.Name)
             .ThenBy(x => x.VendorId)
             .ToListAsync();

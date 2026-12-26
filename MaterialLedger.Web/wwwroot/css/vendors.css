@@ -1,0 +1,56 @@
+table.vendor-table {
+  display: table;
+  white-space: normal;
+}
+.vendor-table td:not(:last-child) {
+  overflow-wrap: anywhere;
+}
+:is(.add-vendor-form, .contact-form) fieldset {
+  display: grid;
+  gap: 0 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+:is(.add-vendor-form, .contact-form) label {
+  margin-right: 0;
+  min-width: 0;
+}
+:is(.add-vendor-form, .contact-form) :is(input, textarea) {
+  width: 100%;
+}
+.vendor-contacts {
+  margin-bottom: 2rem;
+}
+.vendor-contact-list {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  list-style: none;
+  margin: 1.1rem 0;
+  padding: 0;
+}
+.vendor-contact-list li {
+  align-items: start;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  padding: 0.75rem;
+}
+.vendor-contact-list li:last-child {
+  border-bottom: 0;
+}
+.vendor-contact-list p {
+  margin: 0.25rem 0 0;
+}
+.vendor-contact-role {
+  color: var(--muted);
+  margin-left: 0.6rem;
+}
+.vendor-contact-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.vendor-contact-actions button {
+  margin: 0;
+}

@@ -6,12 +6,18 @@ namespace MaterialLedger.Web.Pages.Vendors;
 public class VendorInput
 {
     public string Name { get; set; } = string.Empty;
-    public string? ContactName { get; set; }
-    public string? ContactEmail { get; set; }
-    public string? ContactPhone { get; set; }
     public string? Notes { get; set; }
-    public CreateVendorRequest ToCreate() => new(Name, ContactName, ContactEmail, ContactPhone, Notes);
-    public UpdateVendorRequest ToUpdate(bool active) => new(Name, ContactName, ContactEmail, ContactPhone, Notes, active);
+    public CreateVendorRequest ToCreate(ContactInput firstContact) => new(Name, Notes, firstContact.ToRequest());
+    public UpdateVendorRequest ToUpdate(bool active) => new(Name, Notes, active);
+}
+
+public class ContactInput
+{
+    public string? Name { get; set; }
+    public string? Role { get; set; }
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public VendorContactRequest ToRequest() => new(Name, Role, Email, Phone);
 }
 
 public static class VendorErrors

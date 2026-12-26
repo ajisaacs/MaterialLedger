@@ -8,22 +8,22 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MaterialLedger.Data.Vendors;
 
-public record CreateVendorRequest(string Name, string? ContactName, string? ContactEmail, string? ContactPhone, string? Notes);
-public record UpdateVendorRequest(string Name, string? ContactName, string? ContactEmail, string? ContactPhone, string? Notes, bool IsActive);
+public record VendorContactRequest(string? Name, string? Role, string? Email, string? Phone);
+public record CreateVendorRequest(string Name, string? Notes, VendorContactRequest? FirstContact);
+public record UpdateVendorRequest(string Name, string? Notes, bool IsActive);
 public record CreateVendorPartRequest(long VendorId, string PartNumber, string? Description, decimal? MinimumOrderQty, string? Unit);
 
 public class VendorService(MaterialLedgerDbContext db, OperationLogGuard operationLog)
 {
     private const string CreateVendorProcedure = "VendorService.CreateVendor";
+    private const string AddContactProcedure = "VendorService.AddContact";
     private const string CreateVendorPartProcedure = "VendorService.CreateVendorPart";
 
     public async Task<Vendor> CreateVendorAsync(Guid correlationId, CreateVendorRequest request, int executedBy)
     {
         var name = RequireTrimmed(request.Name, 200, "Vendor name");
-        ValidateOptional(request.ContactName, 200, "Contact name");
-        ValidateOptional(request.ContactEmail, 320, "Contact email");
-        ValidateOptional(request.ContactPhone, 50, "Contact phone");
         ValidateOptional(request.Notes, 1000, "Notes");
+        var contact = request.FirstContact is { } first && !IsBlank(first) ? NewContact(first) : null;
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var hash = Hash(request);
@@ -38,13 +38,11 @@ public class VendorService(MaterialLedgerDbContext db, OperationLogGuard operati
         var vendor = new Vendor
         {
             Name = name,
-            ContactName = TrimOptional(request.ContactName),
-            ContactEmail = TrimOptional(request.ContactEmail),
-            ContactPhone = TrimOptional(request.ContactPhone),
             Notes = TrimOptional(request.Notes),
             IsActive = true,
             CreatedAtUtc = DateTime.UtcNow
         };
+        if (contact is not null) vendor.Contacts.Add(contact);
         db.Vendors.Add(vendor);
         await db.SaveChangesAsync();
         operationLog.Record(correlationId, CreateVendorProcedure, hash, vendor.VendorId.ToString(), executedBy);
@@ -56,9 +54,6 @@ public class VendorService(MaterialLedgerDbContext db, OperationLogGuard operati
     public async Task<Vendor> UpdateVendorAsync(long vendorId, UpdateVendorRequest request, int executedBy)
     {
         var name = RequireTrimmed(request.Name, 200, "Vendor name");
-        ValidateOptional(request.ContactName, 200, "Contact name");
-        ValidateOptional(request.ContactEmail, 320, "Contact email");
-        ValidateOptional(request.ContactPhone, 50, "Contact phone");
         ValidateOptional(request.Notes, 1000, "Notes");
 
         var vendor = await db.Vendors.FindAsync(vendorId)
@@ -68,13 +63,42 @@ public class VendorService(MaterialLedgerDbContext db, OperationLogGuard operati
             throw new InvalidOperationException($"A vendor named '{name}' already exists.");
 
         vendor.Name = name;
-        vendor.ContactName = TrimOptional(request.ContactName);
-        vendor.ContactEmail = TrimOptional(request.ContactEmail);
-        vendor.ContactPhone = TrimOptional(request.ContactPhone);
         vendor.Notes = TrimOptional(request.Notes);
         vendor.IsActive = request.IsActive;
         await db.SaveChangesAsync();
         return vendor;
+    }
+
+    public async Task AddContactAsync(Guid correlationId, long vendorId, VendorContactRequest request, int executedBy)
+    {
+        var contact = NewContact(request);
+        contact.VendorId = vendorId;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var hash = Hash(new { vendorId, request });
+        var outcome = await operationLog.CheckAsync(correlationId, AddContactProcedure, hash, executedBy);
+        if (outcome.Kind == OperationLogOutcomeKind.Replay) return;
+
+        if (!await db.Vendors.AnyAsync(x => x.VendorId == vendorId))
+            throw new KeyNotFoundException($"Vendor {vendorId} does not exist.");
+        db.VendorContacts.Add(contact);
+        await db.SaveChangesAsync();
+        operationLog.Record(correlationId, AddContactProcedure, hash, contact.VendorContactId.ToString(), executedBy);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    public async Task UpdateContactAsync(long vendorId, long contactId, VendorContactRequest request)
+    {
+        var contact = await FindContactAsync(vendorId, contactId);
+        Apply(contact, request);
+        await db.SaveChangesAsync();
+    }
+
+    public async Task RemoveContactAsync(long vendorId, long contactId)
+    {
+        db.VendorContacts.Remove(await FindContactAsync(vendorId, contactId));
+        await db.SaveChangesAsync();
     }
 
     public async Task<VendorPart> CreateVendorPartAsync(Guid correlationId, CreateVendorPartRequest request, int executedBy)
@@ -165,6 +189,36 @@ public class VendorService(MaterialLedgerDbContext db, OperationLogGuard operati
             return winner.IsActive ? winner : throw new InvalidOperationException($"Vendor part '{trimmed}' is inactive.");
         }
     }
+
+    /// <summary>A contact is only ever found through its own vendor.</summary>
+    private async Task<VendorContact> FindContactAsync(long vendorId, long contactId) =>
+        await db.VendorContacts.SingleOrDefaultAsync(x => x.VendorContactId == contactId && x.VendorId == vendorId)
+        ?? throw new KeyNotFoundException("This contact is no longer on this vendor.");
+
+    private static VendorContact NewContact(VendorContactRequest request)
+    {
+        var contact = new VendorContact { CreatedAtUtc = DateTime.UtcNow };
+        Apply(contact, request);
+        return contact;
+    }
+
+    private static void Apply(VendorContact contact, VendorContactRequest request)
+    {
+        ValidateOptional(request.Name, 200, "Contact name");
+        ValidateOptional(request.Role, 100, "Contact role");
+        ValidateOptional(request.Email, 320, "Contact email");
+        ValidateOptional(request.Phone, 50, "Contact phone");
+        if (IsBlank(request with { Role = null }))
+            throw new ArgumentException("Enter a name, email or phone for the contact.", nameof(request));
+
+        contact.Name = TrimOptional(request.Name);
+        contact.Role = TrimOptional(request.Role);
+        contact.Email = TrimOptional(request.Email);
+        contact.Phone = TrimOptional(request.Phone);
+    }
+
+    private static bool IsBlank(VendorContactRequest request) =>
+        new[] { request.Name, request.Role, request.Email, request.Phone }.All(string.IsNullOrWhiteSpace);
 
     private async Task<Vendor> FindRecordedVendorAsync(string? resultSummary)
     {

@@ -2,8 +2,92 @@
 @model MaterialLedger.Web.Pages.Vendors.DetailsModel
 @using MaterialLedger.Data.Models
 @{ Layout = "Shared/_Layout"; ViewData["Title"] = Model.Vendor!.Name; }
-<header class="page-heading"><p class="eyebrow">Vendor</p><h1>@Model.Vendor!.Name</h1><p>@(Model.Vendor.IsActive ? "Active" : "Inactive") · @(Model.Vendor.ContactName ?? "No contact name")</p>@if (User.IsInRole("Programmer") || User.IsInRole("Manager")) { <p><a asp-page="Edit" asp-route-id="@Model.Id">Edit vendor</a></p> }</header>
+<header class="page-heading"><p class="eyebrow">Vendor</p><h1>@Model.Vendor!.Name</h1><p>@(Model.Vendor.IsActive ? "Active" : "Inactive")</p>@if (User.IsInRole("Programmer") || User.IsInRole("Manager")) { <p><a asp-page="Edit" asp-route-id="@Model.Id">Edit vendor</a></p> }</header>
 @if (Model.Error is not null) { <p class="form-error" role="alert">@Model.Error</p> }
+@if (TempData["ContactMessage"] is string contactMessage) { <p class="alert-success" role="status">@contactMessage</p> }
+
+<section class="vendor-contacts">
+    <h2>Contacts</h2>
+    @if (Model.Vendor.Contacts.Count == 0)
+    {
+        <p>No contacts yet.</p>
+    }
+    else
+    {
+        <ul class="vendor-contact-list">
+        @foreach (var contact in Model.Vendor.Contacts)
+        {
+            var label = contact.Name ?? contact.Email ?? contact.Phone;
+            <li>
+                <div>
+                    <strong>@label</strong>@if (contact.Role is not null) { <span class="vendor-contact-role">@contact.Role</span> }
+                    @if (contact.Email is not null && contact.Email != label) { <p>@contact.Email</p> }
+                    @if (contact.Phone is not null && contact.Phone != label) { <p>@contact.Phone</p> }
+                </div>
+                @if (Model.CanEdit)
+                {
+                    <div class="vendor-contact-actions">
+                        <button class="button button-secondary" type="button" aria-label="Edit @label" onclick="openContact(this)"
+                                data-id="@contact.VendorContactId" data-name="@contact.Name" data-role="@contact.Role" data-email="@contact.Email" data-phone="@contact.Phone">Edit</button>
+                        <form method="post" class="vendor-contact-remove" asp-page-handler="RemoveContact" asp-route-id="@Model.Id"
+                              data-confirm="Remove @label from this vendor?" onsubmit="return confirm(this.dataset.confirm)">
+                            <input type="hidden" name="ContactId" value="@contact.VendorContactId" />
+                            <button class="button button-secondary" type="submit" aria-label="Remove @label">Remove</button>
+                        </form>
+                    </div>
+                }
+            </li>
+        }
+        </ul>
+    }
+    @if (Model.CanEdit)
+    {
+        <button class="button button-primary" type="button" onclick="openContact()">Add contact</button>
+        <dialog id="contact-dialog" class="sheet-entry-dialog" aria-labelledby="contact-title">
+            <div class="dialog-heading">
+                <div>
+                    <h2 id="contact-title">@(Model.ContactId is null ? "Add contact" : "Edit contact")</h2>
+                </div>
+                <form method="dialog"><button class="dialog-close" type="submit" aria-label="Close contact">×</button></form>
+            </div>
+            @if (Model.ContactError is not null)
+            {
+                <p id="contact-error" class="form-error" role="alert">@Model.ContactError</p>
+            }
+            <form method="post" class="contact-form" asp-page-handler="SaveContact" asp-route-id="@Model.Id">
+                <input type="hidden" name="CorrelationId" value="@Model.CorrelationId" />
+                <input type="hidden" name="ContactId" id="contact-id" value="@Model.ContactId" />
+                <fieldset>
+                    <partial name="_ContactFields" for="Contact" />
+                </fieldset>
+                <p>Enter at least a name, email or phone.</p>
+                <div class="dialog-actions"><button type="submit">Save contact</button><button type="button" class="button-secondary" onclick="document.getElementById('contact-dialog').close()">Cancel</button></div>
+            </form>
+        </dialog>
+        <script>
+            function openContact(button) {
+                const contact = button ? button.dataset : {};
+                document.getElementById('contact-title').textContent = button ? 'Edit contact' : 'Add contact';
+                document.getElementById('contact-id').value = contact.id || '';
+                document.getElementById('Contact_Name').value = contact.name || '';
+                document.getElementById('Contact_Role').value = contact.role || '';
+                document.getElementById('Contact_Email').value = contact.email || '';
+                document.getElementById('Contact_Phone').value = contact.phone || '';
+                document.getElementById('contact-error')?.remove();
+                showContact();
+            }
+
+            function showContact() {
+                document.getElementById('contact-dialog').showModal();
+                document.getElementById('Contact_Name').focus();
+            }
+        </script>
+        @if (Model.ContactError is not null)
+        {
+            <script>document.addEventListener('DOMContentLoaded', showContact);</script>
+        }
+    }
+</section>
 <section><h2>Vendor parts</h2><table><thead><tr><th>Part</th><th>Description</th><th>MOQ</th><th>Unit</th><th>Status</th></tr></thead><tbody>@foreach(var part in Model.Parts) { <tr><td><a asp-route-id="@Model.Id" asp-route-vendorPartId="@part.VendorPartId">@part.PartNumber</a></td><td>@(part.Description ?? "—")</td><td>@(part.MinimumOrderQty?.ToString() ?? "—")</td><td>@(part.Unit ?? "—")</td><td>@(part.IsActive ? "Active" : "Inactive")</td></tr> }</tbody></table></section>
 @if (User.IsInRole("Programmer") || User.IsInRole("Manager")) { <section><h2>Add vendor part</h2><form method="post" asp-page-handler="AddPart"><label>Part number <input asp-for="NewPart.PartNumber" maxlength="100" required /></label><label>Description <input asp-for="NewPart.Description" maxlength="1000" /></label><label>Minimum order quantity <input asp-for="NewPart.MinimumOrderQty" type="number" step="0.001" min="0.001" /></label><label>Unit <input asp-for="NewPart.Unit" maxlength="50" /></label><button type="submit">Add part</button></form></section> }
 @if (Model.VendorPartId is not null && Model.Summary is not null) { <section><h2>Price history</h2><p>Last actual: @(Model.Summary.LastActual?.ToString("0.00") ?? "—") · Average actual: @(Model.Summary.AvgActual?.ToString("0.00") ?? "—") · @Model.Summary.ActualPoints actual / @Model.Summary.QuotedPoints quoted points</p><h3>Actual receipts</h3><table><thead><tr><th>Received</th><th>Cost/unit</th><th>PO</th><th>Receipt</th></tr></thead><tbody>@foreach(var point in Model.Actuals) { <tr><td>@point.ReceivedAtUtc.ToString("g")</td><td>@point.CostPerUnit.ToString("0.00")</td><td>@point.PurchaseOrderNumber</td><td>@point.ReceiptNumber</td></tr> }</tbody></table><h3>PO quotes</h3><table><thead><tr><th>Order date</th><th>Price</th><th>Quantity</th><th>Status</th></tr></thead><tbody>@foreach(var point in Model.Quotes) { <tr><td>@(point.OrderDate?.ToString("d") ?? "Unavailable")</td><td>@point.UnitPrice.ToString("0.00")</td><td>@point.QuantityOrdered</td><td>@point.Status</td></tr> }</tbody></table></section> }
