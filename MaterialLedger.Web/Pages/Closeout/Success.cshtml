@@ -53,4 +53,4 @@ else
         <p><a class="button" asp-page="/Nests/Details" asp-route-id="@Model.NestId">Back to nest</a></p>
     </section>
 }
-<p><a asp-page="Index" asp-route-Status="@Model.Status" asp-route-Equipment="@Model.Equipment">Back to cut-result queue</a></p>
+<p><a class="button button-secondary" asp-page="/Index">Back to workboard</a> <a asp-page="Index" asp-route-Status="@Model.Status" asp-route-Equipment="@Model.Equipment">Back to cut-result queue</a></p>

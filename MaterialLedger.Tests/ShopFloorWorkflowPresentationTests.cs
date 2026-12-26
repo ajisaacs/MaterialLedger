@@ -45,7 +45,11 @@ public sealed class ShopFloorWorkflowPresentationTests
         var page = ReadPage("Index.cshtml");
 
         Assert.Contains("asp-page=\"/Reservations/Index\" asp-route-Status=\"Approved\"", page);
-        Assert.Contains("asp-page=\"/Closeout/Index\" asp-route-Status=\"AwaitingCloseout\"", page);
+        // No hold is ever given that status, so a queue filtered to it was always empty.
+        Assert.DoesNotContain("asp-route-Status=\"AwaitingCloseout\"", page);
+        // The desktop table and the mobile card stay in step.
+        Assert.Equal(2, CountOccurrences(page, "asp-page=\"/Closeout/Nest\" asp-route-nestId=\"@cut.OpenNestNestId\">Record cut result</a>"));
+        Assert.Equal(2, CountOccurrences(page, "asp-page=\"/Closeout/Details\" asp-route-id=\"@cut.MaterialReservationId\">Record cut result</a>"));
         Assert.DoesNotContain("asp-route-Equipment=\"Laser\"", page);
         Assert.Contains("asp-page=\"/Reservations/Index\" asp-route-Status=\"Proposed\"", page);
     }

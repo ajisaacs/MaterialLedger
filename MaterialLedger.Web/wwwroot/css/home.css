@@ -191,6 +191,12 @@
   font-weight: 400;
   margin-top: 0.1rem;
 }
+.waiting-cuts {
+  margin-top: 1.25rem;
+}
+.waiting-cuts td {
+  vertical-align: middle;
+}
 .recent-work-table {
   border: 1px solid var(--line);
   border-radius: var(--radius);

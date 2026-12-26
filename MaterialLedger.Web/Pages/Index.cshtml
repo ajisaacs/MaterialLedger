@@ -6,11 +6,10 @@
 
 @{
     var canProgram = User.IsInRole("Programmer") || User.IsInRole("Manager");
-    var canOperate = User.IsInRole("Operator") || User.IsInRole("Manager");
+    var canOperate = Model.CanRecordCutResults;
     var openCount = Model.Summary.AttentionNeededCount
         + (canProgram ? Model.Summary.ApprovalNeededCount : 0)
-        + (canOperate ? Model.Summary.CutResultNeededCount : 0)
-        + Model.Summary.ReadyForCuttingCount;
+        + (canOperate ? Model.Summary.CutResultNeededCount : Model.Summary.ReadyForCuttingCount);
 }
 
 <header class="workboard-toolbar">
@@ -119,6 +118,10 @@
 
 <div class="workboard-columns">
 <div class="workboard-main">
+@if (Model.NestCut.Unavailable)
+{
+    <p class="nest-status-notice" role="status">@NestHoldFlagDisplay.StatusUnavailableNotice</p>
+}
 <section class="workboard-section" aria-labelledby="action-queue-heading">
     <div class="workboard-section-heading">
         <h2 id="action-queue-heading">Needs action</h2>
@@ -139,28 +142,91 @@
                 <b>Approve</b>
             </a>
         }
-        @if (canOperate)
+        @* Operators and managers get the same holds as the list of waiting cuts below. *@
+        @if (!canOperate)
         {
-            <a class="action-queue-row action-queue-row-warning @(Model.Summary.CutResultNeededCount == 0 ? "is-clear" : null)" asp-page="/Closeout/Index" asp-route-Status="AwaitingCloseout">
-                <em>@Model.Summary.CutResultNeededCount</em>
-                <span><strong>Record cut result</strong>Cut work items waiting for usage and drops to be logged</span>
-                <b>Record</b>
+            <a class="action-queue-row action-queue-row-info @(Model.Summary.ReadyForCuttingCount == 0 ? "is-clear" : null)" asp-page="/Reservations/Index" asp-route-Status="Approved">
+                <em>@Model.Summary.ReadyForCuttingCount</em>
+                <span><strong>Ready for cutting</strong>Material set aside on approved holds</span>
+                <b>View queue</b>
             </a>
         }
-        <a class="action-queue-row action-queue-row-info @(Model.Summary.ReadyForCuttingCount == 0 ? "is-clear" : null)" asp-page="/Reservations/Index" asp-route-Status="Approved">
-            <em>@Model.Summary.ReadyForCuttingCount</em>
-            <span><strong>Ready for cutting</strong>Material set aside on approved holds</span>
-            <b>View queue</b>
-        </a>
     </div>
+    @if (canOperate)
+    {
+        <div class="waiting-cuts">
+            <div class="workboard-section-heading">
+                <h3>Cuts waiting for a result</h3>
+                <a asp-page="/Closeout/Index">All cut results@(Model.Summary.CutResultNeededCount > Model.Summary.WaitingCuts.Count ? $" ({Model.Summary.CutResultNeededCount} waiting)" : "")</a>
+            </div>
+            @if (Model.Summary.WaitingCuts.Count == 0)
+            {
+                <p class="empty-state">No cuts are waiting for a result.</p>
+            }
+            else
+            {
+                <table class="recent-work-table desktop-table">
+                    <thead><tr><th>Work</th><th>Material</th><th>Sheets</th><th>Location</th><th>Equipment</th><th>Next action</th></tr></thead>
+                    <tbody>
+                    @foreach (var cut in Model.Summary.WaitingCuts)
+                    {
+                        <tr>
+                            <td>@cut.WorkReference@if (Model.NestCut.IsCut(cut.OpenNestNestId)) { <partial name="_NestCutMarker" /> }</td>
+                            <td>@cut.Material</td>
+                            <td>@cut.SheetCount</td>
+                            <td>@cut.Locations</td>
+                            <td>@cut.Equipment</td>
+                            <td class="queue-action">
+                                @if (cut.OpenNestNestId is not null)
+                                {
+                                    <a class="button button-primary" asp-page="/Closeout/Nest" asp-route-nestId="@cut.OpenNestNestId">Record cut result</a>
+                                }
+                                else
+                                {
+                                    <a class="button button-primary" asp-page="/Closeout/Details" asp-route-id="@cut.MaterialReservationId">Record cut result</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                <div class="mobile-card-grid mobile-card">
+                    @foreach (var cut in Model.Summary.WaitingCuts)
+                    {
+                        <article class="closeout-card">
+                            <div class="closeout-card-header">
+                                <strong class="closeout-card-material">@cut.WorkReference</strong>
+                                @if (Model.NestCut.IsCut(cut.OpenNestNestId)) { <partial name="_NestCutMarker" /> }
+                            </div>
+                            <dl class="closeout-card-body">
+                                <dt>Material</dt><dd>@cut.Material</dd>
+                                <dt>Sheets</dt><dd>@cut.SheetCount</dd>
+                                <dt>Location</dt><dd>@cut.Locations</dd>
+                                @if (cut.Equipment is not null)
+                                {
+                                    <dt>Equipment</dt><dd>@cut.Equipment</dd>
+                                }
+                            </dl>
+                            <div class="closeout-card-action">
+                                @if (cut.OpenNestNestId is not null)
+                                {
+                                    <a class="button button-primary" asp-page="/Closeout/Nest" asp-route-nestId="@cut.OpenNestNestId">Record cut result</a>
+                                }
+                                else
+                                {
+                                    <a class="button button-primary" asp-page="/Closeout/Details" asp-route-id="@cut.MaterialReservationId">Record cut result</a>
+                                }
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
+    }
 </section>
 
 <section class="workboard-section" aria-labelledby="recent-work-heading">
     <div class="workboard-section-heading"><h2 id="recent-work-heading">Recent activity</h2><a asp-page="/Reservations/Index">All material holds</a></div>
-    @if (Model.NestCut.Unavailable)
-    {
-        <p class="nest-status-notice" role="status">@NestHoldFlagDisplay.StatusUnavailableNotice</p>
-    }
     @if (Model.Summary.RecentWork.Count == 0)
     {
         <p class="empty-state">No material work has been recorded yet.</p>

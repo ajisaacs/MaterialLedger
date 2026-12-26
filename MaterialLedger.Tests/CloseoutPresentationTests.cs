@@ -229,6 +229,7 @@ public sealed class CloseoutPresentationTests
         Assert.Contains("<a asp-page=\"/Inventory/Details\" asp-route-id=\"@Model.RemnantItemId\"><strong>@Model.RemnantCode</strong></a>", page);
         Assert.Contains("QR payload for a printed label: <code>@Model.RemnantCode</code>", page);
         Assert.Contains("<a asp-page=\"Index\" asp-route-Status=\"@Model.Status\" asp-route-Equipment=\"@Model.Equipment\">Back to cut-result queue</a>", page);
+        Assert.Contains("asp-page=\"/Index\">Back to workboard</a>", page);
         Assert.Contains("[BindProperty(SupportsGet = true)] public ReservationStatus? Status", model);
         Assert.Contains("[BindProperty(SupportsGet = true)] public ReservationEquipment? Equipment", model);
     }

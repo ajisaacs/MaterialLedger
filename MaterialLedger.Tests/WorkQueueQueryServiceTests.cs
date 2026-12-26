@@ -97,9 +97,12 @@ public class WorkQueueQueryServiceTests : IClassFixture<SqlServerTestDatabaseFix
         var expectedReadyForCuttingCount = await db.MaterialReservations
             .Where(reservation => reservation.Status == ReservationStatus.Approved)
             .CountAsync();
-        var expectedCutResultNeededCount = await db.MaterialReservations
-            .Where(reservation => reservation.Status == ReservationStatus.AwaitingCloseout)
-            .CountAsync();
+        // Both statuses can take a cut result, and the holds of one nest are one cut.
+        var waiting = await db.MaterialReservations.AsNoTracking()
+            .Where(reservation => reservation.Status == ReservationStatus.Approved || reservation.Status == ReservationStatus.AwaitingCloseout)
+            .ToListAsync();
+        var expectedCutResultNeededCount = waiting.Count(reservation => reservation.OpenNestNestId is null)
+            + waiting.Where(reservation => reservation.OpenNestNestId is not null).Select(reservation => reservation.OpenNestNestId).Distinct().Count();
 
         var summary = await CreateService(db).GetAsync();
 
@@ -163,6 +166,155 @@ public class WorkQueueQueryServiceTests : IClassFixture<SqlServerTestDatabaseFix
         Assert.Equal(availableIds.Count, summary.AvailableMaterialCount);
         Assert.Contains(availableIds, item => item.InventoryItemId == available.InventoryItemId);
         Assert.DoesNotContain(availableIds, item => item.InventoryItemId == quarantined.InventoryItemId || item.InventoryItemId == stale.InventoryItemId || item.InventoryItemId == fullyHeld.InventoryItemId);
+    }
+
+    [Fact]
+    public async Task GetAsync_groups_the_waiting_holds_of_a_nest_into_one_cut()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, firstSlotId, firstSpecId) = await SeedAsync(db);
+        var (_, secondSlotId, secondSpecId) = await SeedAsync(db);
+        var first = NewItem(firstSlotId, firstSpecId, userId, "WQ-NEST-A", 4m);
+        var second = NewItem(secondSlotId, secondSpecId, userId, "WQ-NEST-B", 4m);
+        db.InventoryItems.AddRange(first, second);
+        await db.SaveChangesAsync();
+        var nestId = Guid.NewGuid();
+        var sameMaterialNestId = Guid.NewGuid();
+        var holds = new[]
+        {
+            NewNestHold(first.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Laser, nestId, "N-MIXED"),
+            NewNestHold(first.InventoryItemId, userId, ReservationStatus.AwaitingCloseout, ReservationEquipment.Laser, nestId, "N-MIXED"),
+            NewNestHold(second.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Plasma, nestId, "N-MIXED"),
+            // Neither of these can take a cut result, so they are not counted as sheets of the nest.
+            NewNestHold(first.InventoryItemId, userId, ReservationStatus.Proposed, ReservationEquipment.Laser, nestId, "N-MIXED"),
+            NewNestHold(first.InventoryItemId, userId, ReservationStatus.ClosedConsumed, ReservationEquipment.Laser, nestId, "N-MIXED"),
+            NewNestHold(first.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Laser, sameMaterialNestId, "N-SAME"),
+            NewNestHold(first.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Laser, sameMaterialNestId, "N-SAME")
+        };
+        db.MaterialReservations.AddRange(holds);
+        await db.SaveChangesAsync();
+        var slotCodes = await db.InventoryLocations
+            .Where(location => location.InventoryLocationId == firstSlotId || location.InventoryLocationId == secondSlotId)
+            .Select(location => location.LocationCode)
+            .ToListAsync();
+
+        var summary = await CreateService(db).GetAsync();
+
+        var mixed = Assert.Single(summary.WaitingCuts, cut => cut.OpenNestNestId == nestId);
+        Assert.Equal("Nest N-MIXED", mixed.WorkReference);
+        Assert.Equal("2 materials", mixed.Material);
+        Assert.Equal(3, mixed.SheetCount);
+        Assert.Equal(string.Join(", ", slotCodes.Order(StringComparer.Ordinal)), mixed.Locations);
+        Assert.Equal("Laser, Plasma", mixed.Equipment);
+        var same = Assert.Single(summary.WaitingCuts, cut => cut.OpenNestNestId == sameMaterialNestId);
+        Assert.Equal("Test steel", same.Material);
+        Assert.Equal(2, same.SheetCount);
+    }
+
+    [Fact]
+    public async Task GetAsync_shortens_the_locations_of_a_cut_spread_over_many_slots()
+    {
+        await using var db = _fixture.CreateContext();
+        var nestId = Guid.NewGuid();
+        for (var index = 0; index < 5; index++)
+        {
+            var (userId, slotId, specId) = await SeedAsync(db);
+            var item = NewItem(slotId, specId, userId, "WQ-SPREAD", 1m);
+            db.InventoryItems.Add(item);
+            await db.SaveChangesAsync();
+            db.MaterialReservations.Add(NewNestHold(item.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Laser, nestId, "N-SPREAD"));
+            await db.SaveChangesAsync();
+        }
+
+        var summary = await CreateService(db).GetAsync();
+
+        var cut = Assert.Single(summary.WaitingCuts, cut => cut.OpenNestNestId == nestId);
+        Assert.Equal(3, cut.Locations.Split(", ").Length);
+        Assert.EndsWith(" +2 more", cut.Locations);
+    }
+
+    [Fact]
+    public async Task GetAsync_lists_each_hold_without_a_nest_as_its_own_cut_and_leaves_out_proposed_and_closed_holds()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var item = NewItem(slotId, specId, userId, "WQ-SINGLE", 12m);
+        db.InventoryItems.Add(item);
+        await db.SaveChangesAsync();
+        var approved = NewReservation(item.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Laser, "JOB-SINGLE", WaitingAt);
+        var awaiting = NewReservation(item.InventoryItemId, userId, ReservationStatus.AwaitingCloseout, ReservationEquipment.Laser, "JOB-SINGLE", WaitingAt);
+        awaiting.Equipment = null;
+        var excluded = new[]
+            {
+                ReservationStatus.Proposed, ReservationStatus.Released, ReservationStatus.ClosedConsumed,
+                ReservationStatus.ClosedReturned, ReservationStatus.Cancelled, ReservationStatus.Exception
+            }
+            .Select(status => NewReservation(item.InventoryItemId, userId, status, ReservationEquipment.Laser, "JOB-EXCLUDED", WaitingAt))
+            .ToArray();
+        db.MaterialReservations.AddRange([approved, awaiting, .. excluded]);
+        await db.SaveChangesAsync();
+
+        var summary = await CreateService(db).GetAsync();
+
+        var approvedCut = Assert.Single(summary.WaitingCuts, cut => cut.MaterialReservationId == approved.MaterialReservationId);
+        Assert.Null(approvedCut.OpenNestNestId);
+        Assert.Equal("Job JOB-SINGLE", approvedCut.WorkReference);
+        Assert.Equal("Test steel", approvedCut.Material);
+        Assert.Equal(1, approvedCut.SheetCount);
+        Assert.Equal("Laser", approvedCut.Equipment);
+        var awaitingCut = Assert.Single(summary.WaitingCuts, cut => cut.MaterialReservationId == awaiting.MaterialReservationId);
+        Assert.Null(awaitingCut.Equipment);
+        Assert.DoesNotContain(summary.WaitingCuts, cut => cut.WorkReference == "Job JOB-EXCLUDED");
+    }
+
+    [Fact]
+    public async Task GetAsync_limits_waiting_cuts_by_nest_or_single_hold_newest_first()
+    {
+        await using var db = _fixture.CreateContext();
+        var (userId, slotId, specId) = await SeedAsync(db);
+        var item = NewItem(slotId, specId, userId, "WQ-LIMIT", 40m);
+        db.InventoryItems.Add(item);
+        await db.SaveChangesAsync();
+        var countBefore = (await CreateService(db).GetAsync()).CutResultNeededCount;
+        // Later than every other waiting hold in this database, so these fill the list.
+        var newest = WaitingAt.AddMonths(6);
+        var nestId = Guid.NewGuid();
+        var nestHolds = Enumerable.Range(0, 12)
+            .Select(_ => NewNestHold(item.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Laser, nestId, "N-LIMIT", newest))
+            .ToArray();
+        var singles = Enumerable.Range(1, 9)
+            .Select(index => NewReservation(item.InventoryItemId, userId, ReservationStatus.Approved, ReservationEquipment.Laser, $"JOB-LIMIT-{index}", newest.AddHours(-index)))
+            .ToArray();
+        db.MaterialReservations.AddRange([.. nestHolds, .. singles]);
+        await db.SaveChangesAsync();
+        try
+        {
+            var summary = await CreateService(db).GetAsync();
+
+            Assert.Equal(
+                new[] { "Nest N-LIMIT" }.Concat(Enumerable.Range(1, 7).Select(index => $"Job JOB-LIMIT-{index}")),
+                summary.WaitingCuts.Select(cut => cut.WorkReference));
+            Assert.Equal(12, summary.WaitingCuts[0].SheetCount);
+            Assert.Equal(countBefore + 10, summary.CutResultNeededCount);
+        }
+        finally
+        {
+            // Left open, these would crowd the other tests' holds out of the list.
+            foreach (var hold in nestHolds.Concat(singles)) hold.Status = ReservationStatus.ClosedConsumed;
+            await db.SaveChangesAsync();
+        }
+    }
+
+    // Newer than the holds the other tests leave behind, but older than the recent-work ordering test's.
+    private static readonly DateTime WaitingAt = new(2099, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    private static MaterialReservation NewNestHold(long itemId, int userId, ReservationStatus status, ReservationEquipment equipment, Guid nestId, string nestName, DateTime? timestamp = null)
+    {
+        var hold = NewReservation(itemId, userId, status, equipment, jobId: "", timestamp ?? WaitingAt);
+        hold.ShopOpsJobId = null;
+        hold.OpenNestNestId = nestId;
+        hold.NestName = nestName;
+        return hold;
     }
 
     private static WorkQueueQueryService CreateService(MaterialLedgerDbContext db) =>

@@ -29,6 +29,15 @@ public class WorkQueueQueryServiceMissingInventoryItemTests
             CreatedAtUtc = DateTime.UtcNow,
             CreatedBy = 1
         });
+        db.MaterialReservations.Add(new MaterialReservation
+        {
+            InventoryItemId = long.MaxValue,
+            Status = ReservationStatus.Approved,
+            Equipment = ReservationEquipment.Laser,
+            ReservedQuantity = 1,
+            CreatedAtUtc = DateTime.UtcNow,
+            CreatedBy = 1
+        });
         await db.SaveChangesAsync();
 
         var summary = await new WorkQueueQueryService(db, new InventoryQueryService(db, freshnessThresholdDays: 90)).GetAsync();
@@ -37,5 +46,6 @@ public class WorkQueueQueryServiceMissingInventoryItemTests
         Assert.Equal(0, summary.ReadyForCuttingCount);
         Assert.Equal(0, summary.CutResultNeededCount);
         Assert.Empty(summary.RecentWork);
+        Assert.Empty(summary.WaitingCuts);
     }
 }
