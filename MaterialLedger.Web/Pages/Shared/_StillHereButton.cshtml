@@ -1,0 +1,8 @@
+@model long
+@* One click: "I just saw this item where the ledger says it is." Returns to the page it was pressed on. *@
+<form method="post" action="/Inventory/Details/@Model?handler=StillHere" class="still-here-form">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="CorrelationId" value="@Guid.NewGuid()" />
+    <input type="hidden" name="ReturnUrl" value="@(ViewContext.HttpContext.Request.Path + ViewContext.HttpContext.Request.QueryString)" />
+    <button type="submit" class="button button-secondary">Still here</button>
+</form>

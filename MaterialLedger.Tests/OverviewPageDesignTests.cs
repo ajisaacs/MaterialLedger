@@ -17,8 +17,8 @@ public sealed class OverviewPageDesignTests
         Assert.Contains("action-queue-row", page);
         Assert.Contains("All clear", page);
         Assert.Contains("<form class=\"workboard-search\" method=\"get\" action=\"/Inventory/Search\">", page);
-        Assert.Contains("<label for=\"workboard-material-family\">Material, grade, finish, or location</label>", page);
-        Assert.Contains("name=\"MaterialFamily\"", page);
+        Assert.Contains("<label for=\"workboard-search-text\">Material, grade, finish, item code, or location</label>", page);
+        Assert.Contains("name=\"Q\"", page);
         Assert.Contains("name=\"AvailableOnly\" value=\"true\"", page);
         Assert.Contains("Advanced filters", page);
         Assert.Contains("Start a task", page);

@@ -60,3 +60,25 @@
 .tx-type { display: inline-block; font-family: monospace; font-size: 0.74rem; background: var(--canvas); padding: 0.1rem 0.3rem; border-radius: 3px; }
 .notes-cell { max-width: 20rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.76rem; }
 .activity-table .notes-cell { max-width: 25rem; }
+.inventory-text-search { display: flex; flex: 1 1 100%; gap: 0.5rem; }
+.inventory-text-search input { flex: 1 1 auto; min-width: 0; }
+.inventory-text-search .button { margin: 0; }
+.still-here-form { display: inline; margin: 0; }
+.still-here-form .button { margin: 0; padding: 0.4rem 0.7rem; }
+.item-actions { margin: 1.2rem 0; }
+.item-actions-row { align-items: center; display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.8rem; }
+.item-actions-row .button { margin: 0; padding: 0.6rem 1rem; }
+.item-action { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 0.4rem; }
+.item-action summary { cursor: pointer; font-weight: 500; padding: 0.7rem 0.9rem; }
+.item-action form { padding: 0 0.9rem 0.7rem; }
+.rack-check { align-items: center; display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.rack-check p { flex: 1 1 18rem; margin: 0; }
+.rack-slots input[type="checkbox"] { height: 1.35rem; margin: 0 0.5rem 0 0; vertical-align: middle; width: 1.35rem; }
+.rack-slots .inventory-status { margin-bottom: 0.35rem; }
+@media (max-width: 720px) {
+  .rack-slots, .rack-slots tbody, .rack-slots tr, .rack-slots td { display: block; }
+  .rack-slots { overflow: visible; white-space: normal; }
+  .rack-slots thead, .rack-slots td:nth-child(2), .rack-slots td:nth-child(3) { display: none; }
+  .rack-slots td { border-bottom: 0; white-space: normal; }
+  .rack-slots td:first-child { font-weight: 600; padding-bottom: 0; }
+}

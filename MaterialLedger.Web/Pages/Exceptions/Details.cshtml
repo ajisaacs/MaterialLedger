@@ -39,7 +39,11 @@
     </dl>
 </section>
 
-@if (Model.Exception.Status == MaterialExceptionStatus.Open && Model.CanResolve)
+@if (Model.ClearsFromItem)
+{
+    <p><a class="button button-primary" asp-page="/Inventory/Details" asp-route-id="@Model.Exception.InventoryItemId">Check item</a></p>
+}
+else if (Model.Exception.Status == MaterialExceptionStatus.Open && Model.CanResolve)
 {
     <form method="post" action="?handler=Resolve">
         @Html.AntiForgeryToken()

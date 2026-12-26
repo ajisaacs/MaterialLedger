@@ -9,6 +9,14 @@
     <h1>@Model.Rack!.DisplayName (@Model.Rack.LocationCode)</h1>
     <p>Storage: @Model.Rack.StorageMode — Slots confirmed: @(Model.Rack.CapacityConfirmed ? "Yes" : "No")</p>
 </header>
+@if (TempData["ItemMessage"] is string itemMessage)
+{
+    <p class="alert-success" role="status">@itemMessage</p>
+}
+@if (Model.Error is not null)
+{
+    <p class="form-error" role="alert">@Model.Error</p>
+}
 @if (Model.CanConfirmSlots)
 {
     <p><a asp-page="ConfirmSlots" asp-route-code="@Model.Rack.LocationCode">Confirm slot count</a></p>
@@ -17,7 +25,18 @@ else if (Model.Rack.CapacityConfirmed)
 {
     <p><a asp-page="Labels" asp-route-code="@Model.Rack.LocationCode">Printable labels</a></p>
 }
-<table>
+@{ var hasItems = Model.ItemsBySlotCode.Count > 0; }
+@if (hasItems)
+{
+    <form method="post" action="?handler=StillHere" id="still-here-form" class="rack-check">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="CorrelationId" value="@Guid.NewGuid()" />
+        <p>Checking this rack? Tick what you can see, then confirm it all at once.</p>
+        <button type="button" class="button button-secondary" onclick="document.querySelectorAll('input[name=StillHereItemIds]').forEach(x => x.checked = true)">Tick all</button>
+        <button type="submit" class="button button-primary">Ticked items are still here</button>
+    </form>
+}
+<table class="rack-slots">
     <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Items</th></tr></thead>
     <tbody>
     @foreach (var slot in Model.Slots)
@@ -29,7 +48,7 @@ else if (Model.Rack.CapacityConfirmed)
             <td>
             @foreach (var item in Model.ItemsBySlotCode[slot.LocationCode])
             {
-                <div class="inventory-status inventory-status-@item.Status.ToString().ToLowerInvariant() @(item.IsStale ? "inventory-status-stale" : "")"><a asp-page="/Inventory/Details" asp-route-id="@item.InventoryItemId">@item.PublicItemCode — @item.MaterialSpecDisplayName — @DisplayFormat.Quantity(item.AvailableQuantity) of @DisplayFormat.Quantity(item.QuantityOnHand) — @item.Status @(item.IsStale ? "(STALE)" : "")</a></div>
+                <div class="inventory-status inventory-status-@item.Status.ToString().ToLowerInvariant() @(item.IsStale ? "inventory-status-stale" : "")"><input type="checkbox" form="still-here-form" name="StillHereItemIds" value="@item.InventoryItemId" aria-label="@item.PublicItemCode is still here" /> <a asp-page="/Inventory/Details" asp-route-id="@item.InventoryItemId">@item.PublicItemCode — @item.MaterialSpecDisplayName — @DisplayFormat.Quantity(item.AvailableQuantity) of @DisplayFormat.Quantity(item.QuantityOnHand) — @item.Status @(item.IsStale ? "(not confirmed lately)" : "")</a></div>
             }
             </td>
         </tr>

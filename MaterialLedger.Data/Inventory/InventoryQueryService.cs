@@ -25,7 +25,9 @@ public record InventoryFilter(
     IReadOnlyCollection<decimal>? ThicknessesIn = null,
     IReadOnlyCollection<InventoryItemKind>? ItemKinds = null,
     IReadOnlyCollection<string>? LocationCodes = null,
-    IReadOnlyCollection<long>? MaterialSpecIds = null);
+    IReadOnlyCollection<long>? MaterialSpecIds = null,
+    string? SearchText = null,
+    bool StaleOnly = false);
 
 public sealed record InventoryFilterOptions(
     IReadOnlyList<string> MaterialFamilies,
@@ -131,6 +133,24 @@ public class InventoryQueryService(MaterialLedgerDbContext db, int freshnessThre
 
         if (filter is not null)
         {
+            // Every word must appear somewhere in the material, item code or location.
+            foreach (var word in (filter.SearchText ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                query = query.Where(x => x.spec.MaterialFamily.Contains(word)
+                    || (x.spec.Grade != null && x.spec.Grade.Contains(word))
+                    || (x.spec.Finish != null && x.spec.Finish.Contains(word))
+                    || (x.spec.GaugeLabel != null && x.spec.GaugeLabel.Contains(word))
+                    || x.spec.DisplayName.Contains(word)
+                    || x.item.PublicItemCode.Contains(word)
+                    || x.location.LocationCode.Contains(word)
+                    || x.location.DisplayName.Contains(word)
+                    || (x.location.ParentInventoryLocation != null && x.location.ParentInventoryLocation.DisplayName.Contains(word)));
+
+            if (filter.StaleOnly)
+            {
+                var staleBefore = DateTime.UtcNow.AddDays(-freshnessThresholdDays);
+                query = query.Where(x => x.item.LastObservedAtUtc < staleBefore);
+            }
+
             if (filter.MaterialSpecIds is not null)
                 query = query.Where(x => filter.MaterialSpecIds.Contains(x.spec.MaterialSpecId));
 

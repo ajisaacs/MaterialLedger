@@ -16,11 +16,16 @@ public class DetailsModel(MaterialExceptionService exceptions, MaterialLedgerDbC
 {
     public MaterialException? Exception { get; set; }
     public bool CanResolve { get; set; }
+    /// <summary>Stale and quarantined items clear when the item is confirmed or released; a plain resolve would reopen.</summary>
+    public bool ClearsFromItem => Exception is { Status: MaterialExceptionStatus.Open, InventoryItemId: not null,
+        ExceptionType: MaterialExceptionType.StaleObservation or MaterialExceptionType.QuarantinedMaterial };
     public string? Error { get; set; }
     [BindProperty] public Guid CorrelationId { get; set; }
     [BindProperty] public string? ResolutionNotes { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(long id)
+    public async Task<IActionResult> OnGetAsync(long id) => await LoadAsync(id) ? Page() : NotFound();
+
+    private async Task<bool> LoadAsync(long id)
     {
         Exception = await db.MaterialExceptions
             .Include(x => x.InventoryItem)!.ThenInclude(x => x!.MaterialSpec)
@@ -30,11 +35,11 @@ public class DetailsModel(MaterialExceptionService exceptions, MaterialLedgerDbC
             .FirstOrDefaultAsync(x => x.MaterialExceptionId == id);
 
         if (Exception is null)
-            return NotFound();
+            return false;
 
         CanResolve = User.IsInRole("Programmer") || User.IsInRole("Manager");
         CorrelationId = Guid.NewGuid();
-        return Page();
+        return true;
     }
 
     public async Task<IActionResult> OnPostResolveAsync(long id)
@@ -50,7 +55,8 @@ public class DetailsModel(MaterialExceptionService exceptions, MaterialLedgerDbC
         catch (Exception ex) when (ex is InvalidOperationException or OperationConflictException or DbUpdateException)
         {
             Error = ex is DbUpdateException ? "This exception was changed by someone else — refresh and try again." : ex.Message;
-            return Page();
+            db.ChangeTracker.Clear();
+            return await LoadAsync(id) ? Page() : NotFound();
         }
 
         return RedirectToPage("Index");

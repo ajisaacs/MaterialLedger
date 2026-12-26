@@ -23,6 +23,10 @@
 {
     <p class="alert-error" role="alert">@Model.Error</p>
 }
+@if (TempData["ItemMessage"] is string itemMessage)
+{
+    <p class="alert-success" role="status">@itemMessage</p>
+}
 <h2>Open</h2>
 @if (Model.OpenExceptions.Count == 0)
 {
@@ -60,7 +64,16 @@ else
             <td>@e.OpenedAtUtc.ToString("u") by @e.OpenedByUser?.DisplayName</td>
             <td>@e.Notes</td>
             <td>
-            @if (Model.CanResolve)
+            @* These two describe the item itself, so only fixing the item clears them; a plain resolve would reopen. *@
+            @if (e.ExceptionType == MaterialExceptionType.StaleObservation && e.InventoryItemId is { } staleItemId)
+            {
+                <partial name="_StillHereButton" model="staleItemId" />
+            }
+            else if (e.ExceptionType == MaterialExceptionType.QuarantinedMaterial && e.InventoryItemId is not null)
+            {
+                <a class="button button-secondary" asp-page="/Inventory/Details" asp-route-id="@e.InventoryItemId">Check item</a>
+            }
+            else if (Model.CanResolve)
             {
                 <form method="post" action="?handler=Resolve" style="display:inline">
                     @Html.AntiForgeryToken()

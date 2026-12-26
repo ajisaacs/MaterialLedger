@@ -27,8 +27,8 @@
 </header>
 
 <form class="workboard-search" method="get" action="/Inventory/Search">
-    <label for="workboard-material-family">Material, grade, finish, or location</label>
-    <input id="workboard-material-family" name="MaterialFamily" type="search" placeholder="Find material by type, grade, finish, or location" />
+    <label for="workboard-search-text">Material, grade, finish, item code, or location</label>
+    <input id="workboard-search-text" name="Q" type="search" placeholder="Find material by type, grade, finish, item code, or location" />
     <input type="hidden" name="AvailableOnly" value="true" />
     <button class="button button-primary" type="submit">Search</button>
     <a class="workboard-search-advanced" asp-page="/Inventory/Search">Advanced filters</a>
@@ -130,11 +130,12 @@
             <span><strong>Attention needed</strong>Problems flagged for review</span>
             <b>Review</b>
         </a>
-        @if (canProgram)
+        @* Holds are ready as soon as they are made; only ones from before that still need approval. *@
+        @if (canProgram && Model.Summary.ApprovalNeededCount > 0)
         {
-            <a class="action-queue-row action-queue-row-info @(Model.Summary.ApprovalNeededCount == 0 ? "is-clear" : null)" asp-page="/Reservations/Index" asp-route-Status="Proposed">
+            <a class="action-queue-row action-queue-row-info" asp-page="/Reservations/Index" asp-route-Status="Proposed">
                 <em>@Model.Summary.ApprovalNeededCount</em>
-                <span><strong>Holds awaiting approval</strong>Proposed holds that need a programmer to approve</span>
+                <span><strong>Holds awaiting approval</strong>Older holds that were never approved</span>
                 <b>Approve</b>
             </a>
         }

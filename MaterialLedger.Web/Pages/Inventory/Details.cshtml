@@ -12,6 +12,15 @@
     <p>@Model.Item.MaterialSpecDisplayName</p>
 </header>
 
+@if (TempData["ItemMessage"] is string itemMessage)
+{
+    <p class="alert-success" role="status">@itemMessage</p>
+}
+@if (Model.Error is not null)
+{
+    <p class="form-error" role="alert">@Model.Error</p>
+}
+
 <section aria-label="Item details">
     <dl class="detail-grid">
         <dt>Kind</dt><dd>@Model.Item.ItemKind</dd>
@@ -37,6 +46,95 @@
         }
     </dl>
 </section>
+
+@if (Model.InStock)
+{
+    var quarantined = Model.Item.Status == InventoryItemStatus.Quarantined;
+    var canHold = Model.CanCorrect && Model.Item.AvailableQuantity > 0 && !Model.Item.IsStale
+        && Model.Item.Status is not (InventoryItemStatus.Quarantined or InventoryItemStatus.Reserved);
+    void ItemFormFields()
+    {
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="CorrelationId" value="@Guid.NewGuid()" />
+        <input type="hidden" name="ExpectedRowVersionBase64" value="@Model.ExpectedRowVersionBase64" />
+    }
+    <section class="item-actions" aria-label="Item actions">
+        @if (Model.Item.IsStale)
+        {
+            <p class="info-banner">Nobody has confirmed this item lately, so it can't be held or nested on. If you can see it, choose Still here.</p>
+        }
+        <div class="item-actions-row">
+            @if (canHold)
+            {
+                <a class="button button-primary" asp-page="/Reservations/Create" asp-route-inventoryItemId="@Model.Item.InventoryItemId">Hold for work</a>
+            }
+            <partial name="_StillHereButton" model="Model.Item.InventoryItemId" />
+            @if (quarantined && Model.CanCorrect)
+            {
+                <form method="post" action="?handler=ReleaseQuarantine" data-confirm="Release @Model.Item.PublicItemCode for use? Check its quantity and size first." onsubmit="return confirm(this.dataset.confirm)">
+                    @{ ItemFormFields(); }
+                    <button type="submit" class="button button-secondary">Release from quarantine</button>
+                </form>
+            }
+        </div>
+        <details class="item-action" name="item-action">
+            <summary>Move</summary>
+            <form method="post" action="?handler=Move">
+                @{ ItemFormFields(); }
+                <label>New slot
+                    <select name="MoveToLocationId" required>
+                        <option value="">Choose slot</option>
+                        @foreach (var rack in Model.MoveChoices.GroupBy(x => x.ParentInventoryLocation!.DisplayName))
+                        {
+                            <optgroup label="@rack.Key">
+                                @foreach (var slot in rack) { <option value="@slot.InventoryLocationId">@slot.LocationCode</option> }
+                            </optgroup>
+                        }
+                    </select>
+                </label>
+                <button type="submit">Move item</button>
+            </form>
+        </details>
+        @if (Model.CanCorrect)
+        {
+            <details class="item-action" name="item-action">
+                <summary>Correct quantity or size</summary>
+                <form method="post" action="?handler=Correct">
+                    @{ ItemFormFields(); }
+                    @if (Model.Item.ItemKind == InventoryItemKind.FullSheetBundle)
+                    {
+                        <label>Quantity on hand <input name="Quantity" type="number" min="1" step="1" inputmode="numeric" value="@DisplayFormat.Quantity(Model.Item.QuantityOnHand)" required /></label>
+                    }
+                    else
+                    {
+                        <input type="hidden" name="Quantity" value="1" />
+                    }
+                    <label>Usable width (in) <input name="UsableWidthIn" type="number" min="0.001" step="0.001" inputmode="decimal" value="@(Model.Item.UsableWidthIn is { } width ? DisplayFormat.Quantity(width) : null)" /></label>
+                    <label>Usable length (in) <input name="UsableLengthIn" type="number" min="0.001" step="0.001" inputmode="decimal" value="@(Model.Item.UsableLengthIn is { } length ? DisplayFormat.Quantity(length) : null)" /></label>
+                    <label>Notes (optional) <input name="Notes" maxlength="1000" autocomplete="off" /></label>
+                    <button type="submit">Save correction</button>
+                </form>
+            </details>
+            <details class="item-action" name="item-action">
+                <summary>Remove from stock</summary>
+                <form method="post" action="?handler=Remove">
+                    @{ ItemFormFields(); }
+                    <p class="form-hint">Removes all @DisplayFormat.Quantity(Model.Item.QuantityOnHand). To take away only some sheets, correct the quantity instead.</p>
+                    <label>Reason
+                        <select name="RemovalReason" required>
+                            <option value="">Choose reason</option>
+                            <option value="Scrapped">Scrapped</option>
+                            <option value="NotFound">Can't find it</option>
+                            <option value="EnteredByMistake">Entered by mistake</option>
+                        </select>
+                    </label>
+                    <label>Notes (optional) <input name="Notes" maxlength="1000" autocomplete="off" /></label>
+                    <button type="submit">Remove from stock</button>
+                </form>
+            </details>
+        }
+    </section>
+}
 
 @if (Model.Reservations.Count > 0 || Model.Exceptions.Count > 0)
 {
@@ -125,7 +223,7 @@
                         <td>@t.OccurredAt.ToString("MMM d, HH:mm")</td>
                         <td>@t.RecordedBy</td>
                         <td>@(t.Geometry ?? "-")</td>
-                        <td class="notes-cell">@(t.Notes ?? (t.ReasonCode != null ? t.ReasonCode : "-"))</td>
+                        <td class="notes-cell">@(t.ReasonCode is not null && t.Notes is not null ? $"{t.ReasonCode} — {t.Notes}" : t.Notes ?? t.ReasonCode ?? "-")</td>
                     </tr>
                 }
             </tbody>

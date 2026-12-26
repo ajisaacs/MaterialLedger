@@ -9,7 +9,7 @@
         Model.FilterMaterialFamilies, Model.FilterGrades, Model.FilterFinishes,
         Model.FilterThicknesses, Model.FilterItemKinds, Model.FilterLocationCodes,
         Model.MinUsableWidthIn is not null || Model.MinUsableLengthIn is not null,
-        !Model.AvailableOnly
+        !string.IsNullOrWhiteSpace(Model.Q), !Model.AvailableOnly
     }.Count(x => x);
 }
 
@@ -23,7 +23,17 @@
     <p class="alert-success" role="status">@message</p>
 }
 
+@if (TempData["ItemMessage"] is string itemMessage)
+{
+    <p class="alert-success" role="status">@itemMessage</p>
+}
+
 <form method="get" class="inventory-search-bar" id="inventory-search-form" aria-label="Inventory search filters">
+    <div class="inventory-text-search">
+        <label class="visually-hidden" for="inventory-text">Material, grade, finish, item code, or location</label>
+        <input id="inventory-text" asp-for="Q" type="search" placeholder="Material, grade, finish, item code, or location" />
+        <button type="submit" class="button button-primary">Search</button>
+    </div>
     <div class="inventory-filter-toolbar">
         <span class="inventory-filter-label">Filter:</span>
         <a class="clear-filters" asp-page="/Inventory/Search">Reset</a>
@@ -79,7 +89,11 @@
     </dialog>
 </form>
 
-<p class="result-count">@Model.Results.Count matching item@(Model.Results.Count == 1 ? "" : "s")</p>
+<p class="result-count">@Model.Results.Count @(Model.StaleOnly ? "unconfirmed" : "matching") item@(Model.Results.Count == 1 ? "" : "s")</p>
+@if (Model.HiddenStaleCount > 0)
+{
+    <p class="info-banner">@Model.HiddenStaleCount more matching item@(Model.HiddenStaleCount == 1 ? " hasn't" : "s haven't") been confirmed lately, so @(Model.HiddenStaleCount == 1 ? "it is" : "they are") left out. <a href="@Model.StaleOnlyUrl">Show @(Model.HiddenStaleCount == 1 ? "it" : "them")</a></p>
+}
 @if (Model.Results.Count == 0)
 {
     <p class="empty-state">No matching inventory items.</p>
@@ -111,7 +125,7 @@ else
             <td>@r.LocationCode</td>
             <td>@DisplayFormat.LocalDateTime(r.LastObservedAtUtc) by @r.LastObservedByDisplayName @(r.IsStale ? "(STALE)" : "")</td>
             <td><span class="inventory-status inventory-status-@r.Status.ToString().ToLowerInvariant() @(r.IsStale ? "inventory-status-stale" : "")">@r.Status@(r.IsStale ? " — review before use" : "")</span></td>
-            <td>@if (Model.CanReserve && r.AvailableQuantity > 0 && !r.IsStale && r.Status != InventoryItemStatus.Quarantined) { <a asp-page="/Reservations/Create" asp-route-inventoryItemId="@r.InventoryItemId">Hold for work</a> }</td>
+            <td>@if (Model.CanReserve && r.AvailableQuantity > 0 && !r.IsStale && r.Status != InventoryItemStatus.Quarantined) { <a asp-page="/Reservations/Create" asp-route-inventoryItemId="@r.InventoryItemId">Hold for work</a> } else if (r.IsStale) { <partial name="_StillHereButton" model="r.InventoryItemId" /> }</td>
         </tr>
     }
     </tbody>
@@ -128,7 +142,7 @@ else
             <dt>Usable size</dt><dd>@if (r.UsableWidthIn is not null) { <span>@DisplayFormat.Quantity(r.UsableWidthIn.Value) × @DisplayFormat.Quantity(r.UsableLengthIn!.Value)</span> } else { <span>-</span> }</dd>
             <dt>Location</dt><dd>@r.LocationCode</dd><dt>Last observed</dt><dd>@DisplayFormat.LocalDateTime(r.LastObservedAtUtc) by @r.LastObservedByDisplayName</dd>
         </dl>
-        <div class="inventory-card-actions"><a class="button button-secondary" asp-page="Details" asp-route-id="@r.InventoryItemId">View item</a>@if (canReserve) { <a class="button button-primary" asp-page="/Reservations/Create" asp-route-inventoryItemId="@r.InventoryItemId">Hold for work</a> }</div>
+        <div class="inventory-card-actions"><a class="button button-secondary" asp-page="Details" asp-route-id="@r.InventoryItemId">View item</a>@if (canReserve) { <a class="button button-primary" asp-page="/Reservations/Create" asp-route-inventoryItemId="@r.InventoryItemId">Hold for work</a> } else if (r.IsStale) { <partial name="_StillHereButton" model="r.InventoryItemId" /> }</div>
     </article>
 }
 </div>

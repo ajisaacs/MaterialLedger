@@ -1,6 +1,7 @@
 using MaterialLedger.Data.Inventory;
 using MaterialLedger.Data.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -9,6 +10,10 @@ namespace MaterialLedger.Web.Pages.Inventory;
 [Authorize]
 public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
 {
+    /// <summary>Free text: every word must match the material, item code or location.</summary>
+    [BindProperty(SupportsGet = true)] public string? Q { get; set; }
+    /// <summary>Only items nobody has confirmed lately, which cannot be held until someone does.</summary>
+    [BindProperty(SupportsGet = true)] public bool StaleOnly { get; set; }
     [BindProperty(SupportsGet = true)] public string? MaterialFamily { get; set; }
     [BindProperty(SupportsGet = true)] public string? Grade { get; set; }
     [BindProperty(SupportsGet = true)] public string? Finish { get; set; }
@@ -35,6 +40,8 @@ public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
     public InventoryFilterOptions FilterOptions { get; private set; } = new([], [], [], [], [], []);
     public List<InventoryItemSummary> Results { get; set; } = [];
     public bool CanReserve { get; set; }
+    /// <summary>Items that match everything but are left out because nobody has confirmed them lately.</summary>
+    public int HiddenStaleCount { get; private set; }
 
     public async Task OnGetAsync()
     {
@@ -42,15 +49,24 @@ public class SearchModel(InventoryQueryService inventoryQuery) : PageModel
         NormalizeLegacySingleValueFilters();
         FilterOptions = await inventoryQuery.GetFilterOptionsAsync();
         var filter = new InventoryFilter(MaterialFamily, Grade, Finish, ThicknessIn, ItemKind,
-            MinUsableWidthIn, MinUsableLengthIn, LocationCode, AvailableOnly,
+            MinUsableWidthIn, MinUsableLengthIn, LocationCode, AvailableOnly && !StaleOnly,
             FilterMaterialFamilies ? MaterialFamilies : null,
             FilterGrades ? Grades : null,
             FilterFinishes ? Finishes : null,
             FilterThicknesses ? ThicknessesIn : null,
             FilterItemKinds ? ItemKinds : null,
-            FilterLocationCodes ? LocationCodes : null);
+            FilterLocationCodes ? LocationCodes : null,
+            SearchText: Q,
+            StaleOnly: StaleOnly);
         Results = (await inventoryQuery.SearchAsync(filter)).ToList();
+        if (filter.AvailableOnly)
+            HiddenStaleCount = await inventoryQuery.CountAsync(filter with { AvailableOnly = false, StaleOnly = true });
     }
+
+    /// <summary>This search again, showing only the items that need confirming.</summary>
+    public string StaleOnlyUrl => Request.Path + QueryString.Create(Request.Query
+        .Where(x => x.Key != nameof(StaleOnly))
+        .Append(new(nameof(StaleOnly), "true")));
 
     private void NormalizeLegacySingleValueFilters()
     {
