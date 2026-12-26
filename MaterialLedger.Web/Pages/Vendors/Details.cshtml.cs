@@ -31,9 +31,9 @@ public class DetailsModel(MaterialLedgerDbContext db, VendorQueryService queries
     public string? ContactError { get; private set; }
     public bool CanEdit => User.IsInRole("Programmer") || User.IsInRole("Manager");
     public async Task<IActionResult> OnGetAsync() { if (!await LoadAsync()) return NotFound(); return Page(); }
-    public async Task<IActionResult> OnPostAddPartAsync() { try { var userId=int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value); var part=await vendors.CreateVendorPartAsync(Guid.NewGuid(),new(Id,NewPart.PartNumber,NewPart.Description,NewPart.MinimumOrderQty,NewPart.Unit),userId); return RedirectToPage(new { id=Id, vendorPartId=part.VendorPartId }); } catch(Exception ex) when(ex is ArgumentException or InvalidOperationException) { Error=ex.Message; if(!await LoadAsync()) return NotFound(); return Page(); } }
+    public async Task<IActionResult> OnPostAddPartAsync() { if (!CanEdit) return Forbid(); try { var userId=int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value); var part=await vendors.CreateVendorPartAsync(Guid.NewGuid(),new(Id,NewPart.PartNumber,NewPart.Description,NewPart.MinimumOrderQty,NewPart.Unit),userId); return RedirectToPage(new { id=Id, vendorPartId=part.VendorPartId }); } catch(Exception ex) when(ex is ArgumentException or InvalidOperationException) { Error=ex.Message; if(!await LoadAsync()) return NotFound(); return Page(); } }
 
-    // Every signed-in user can open this page, so both contact handlers check the role themselves.
+    // Every signed-in user can open this page, so every handler that changes something checks the role itself.
     public async Task<IActionResult> OnPostSaveContactAsync()
     {
         if (!CanEdit) return Forbid();

@@ -242,6 +242,28 @@ public sealed class VendorPageTests(SqlServerTestDatabaseFixture fixture) : ICla
     }
 
     [Fact]
+    public async Task Operators_cannot_add_a_vendor_part()
+    {
+        var userId = await SeedUserAsync();
+        var vendor = await AddVendorAsync();
+        var url = DetailsUrl(vendor);
+        await using var app = new SqlHostedPages(fixture);
+        using var client = app.CreateClientFor(userId, "Operator");
+        // An operator's vendor page has no form, so the token comes from the menu's sign-out form.
+        using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(await client.GetStringAsync(url))!,
+            ["NewPart.PartNumber"] = "P-1"
+        });
+
+        var response = await client.PostAsync($"{url}?handler=AddPart", content);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await using var db = fixture.CreateContext();
+        Assert.False(await db.VendorParts.AnyAsync(x => x.VendorId == vendor.VendorId));
+    }
+
+    [Fact]
     public async Task Another_vendors_contact_cannot_be_changed_or_removed()
     {
         var userId = await SeedUserAsync();
